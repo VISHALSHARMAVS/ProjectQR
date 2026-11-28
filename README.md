@@ -10,7 +10,7 @@ ProjectQR is a full-stack restaurant ordering MVP. Customers scan table QR codes
 
 ## Run locally
 
-1. Copy `.env.example` to the project root as `.env` and set unique `SESSION_SECRET` and `OTP_SECRET` values. The server loads this root file even when started from its workspace directory.
+1. Copy `.env.example` to the project root as `.env` and set unique `SESSION_SECRET` and `OTP_SECRET` values. The server loads this root file even when started from its workspace directory. For production, set a stable `PAYMENT_CREDENTIALS_KEY` (at least 32 characters) so merchant API and webhook secrets are encrypted at rest. Keep this key backed up and unchanged; rotating it requires re-encrypting saved credentials first. If omitted, the server derives the encryption key from `SESSION_SECRET`.
 2. Start MongoDB.
 3. Run `npm install` and `npm run dev`.
 4. Open the client at http://localhost:5173. The API listens on http://localhost:4000.
@@ -19,7 +19,7 @@ If MongoDB is not installed, `npm run dev:memory` starts the API with a temporar
 
 To scan a development QR code with a phone on the same Wi-Fi, set both `PUBLIC_APP_URL` and `CLIENT_ORIGIN` to the computer's LAN address (for example, `http://192.168.1.20:5173`) before creating the QR code. Vite listens on the network interface for this purpose. `localhost` on the phone refers to the phone itself.
 
-In development, OTP mode is `mock`; the generated code is returned by the API and printed to the server log. This mode is rejected outside development/test. For phone verification, `OTP_MODE=verify` uses Twilio Verify to generate and check codes. `OTP_MODE=sms` uses direct Twilio Messaging with ProjectQR-generated codes and a configured sender.
+In development, email mode is `mock`; the generated code is returned to the local UI/API for testing. Production requires `EMAIL_MODE=resend`, a Resend API key, and a verified sender in `EMAIL_FROM`. See [Resend setup](docs/deployment.md#configure-resend-email-verification). For phone verification, `OTP_MODE=verify` uses Twilio Verify to generate and check codes. `OTP_MODE=sms` uses direct Twilio Messaging with ProjectQR-generated codes and a configured sender.
 
 ## Commands
 
@@ -38,7 +38,7 @@ See `.env.example`. `PUBLIC_APP_URL` is used to generate QR destinations and mus
 
 For a hosted preview, see [docs/deployment.md](docs/deployment.md) and the Render Blueprint in `render.yaml`. Twilio trial accounts can test Verify only with verified recipients; public customer phone verification requires an upgraded, correctly configured Twilio account.
 
-No payment processing is included. Dine-in payment is handled by the restaurant outside ProjectQR.
+Online UPI is optional. When a restaurant has configured a supported payment provider, signed callbacks verify payments; otherwise bill requests are handled by restaurant staff. Live provider credentials are required to exercise online payments.
 
 ## Current MVP scope
 

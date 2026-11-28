@@ -25,7 +25,7 @@ export function SiteFooter() {
           >
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', maxWidth: '100%' }}>
               <span className="pill" style={{ background: 'var(--paper)', border: '1px solid var(--line)', fontSize: 12, padding: '6px 12px', whiteSpace: 'normal', lineHeight: 1.4 }}>
-                <strong>0% Commission</strong> · Direct UPI settlement
+                <strong>Payment choice</strong> · Staff bill or verified UPI
               </span>
               <span className="pill" style={{ background: 'var(--paper)', border: '1px solid var(--line)', fontSize: 12, padding: '6px 12px', whiteSpace: 'normal', lineHeight: 1.4 }}>
                 <strong>Zero app download</strong> · Browser native
@@ -50,13 +50,13 @@ export function SiteFooter() {
                 <Brand showTagline />
               </Link>
               <p className="site-footer-desc">
-                Table side QR ordering, real time kitchen orchestration, and instant UPI soundbox auto settlement for independent restaurants and cafes.
+                Table side QR ordering, real time kitchen updates, and restaurant-controlled bill requests for independent restaurants and cafes.
               </p>
               
               {/* Live Operational Status Pulse */}
-              <div className="site-footer-status" title="Direct UPI payment gateway webhook is active">
+              <div className="site-footer-status" title="Online UPI can be enabled after a supported provider is configured">
                 <span className="status-dot-pulse" aria-hidden="true" />
-                <span>Direct UPI settlement · Active</span>
+                <span>Online UPI · Optional configuration</span>
               </div>
 
               <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
@@ -138,7 +138,7 @@ export function SiteFooter() {
                     className="site-footer-link"
                     onClick={() => setLegalModal('settlement')}
                   >
-                    Direct settlement guarantee
+                    Payment verification details
                   </button>
                 </li>
                 <li>
@@ -210,7 +210,7 @@ export function SiteFooter() {
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span className="pill" style={{ fontSize: 11, background: 'var(--paper)', border: '1px solid var(--line)' }}>
-                Direct UPI (INR)
+                INR · Optional provider UPI
               </span>
               <ThemeToggle variant="compact" />
             </div>
@@ -231,9 +231,9 @@ export function SiteFooter() {
               Mesa never harvests, resells, or shares diner phone numbers, email addresses, or eating habits with advertisers or third party marketing brokers.
             </p>
 
-            <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>2. Direct UPI Routing</h4>
+            <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>2. Payment processing</h4>
             <p className="muted" style={{ margin: '0 0 16px' }}>
-              Payment transactions route directly through National Payments Corporation of India approved UPI channels including Google Pay, PhonePe, Paytm, and CRED directly into the restaurant merchant VPA. We never store debit or credit card details.
+              UPI checkout is optional and requires a supported payment provider configured by the restaurant. Otherwise, staff receive bill requests and handle payment. Mesa does not accept customer-submitted UTR numbers as payment proof.
             </p>
 
             <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>3. Multi Tenant Cryptographic Isolation</h4>
@@ -283,24 +283,24 @@ export function SiteFooter() {
       {/* Settlement Guarantee Modal */}
       {legalModal === 'settlement' && (
         <Modal
-          title="Direct UPI Settlement Guarantee"
+          title="Payment verification"
           onClose={() => setLegalModal(null)}
           width={640}
         >
           <div style={{ padding: '12px 4px', fontSize: 14, lineHeight: 1.6, color: 'var(--ink)' }}>
-            <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>1. Instant Direct Payouts</h4>
+            <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>1. Provider confirmation</h4>
             <p className="muted" style={{ margin: '0 0 16px' }}>
-              When a guest scans and pays at Table 4, the UPI transfer is credited directly into your restaurant merchant account via your existing bank VPA. Mesa is not an escrow holder and never holds your funds.
+              A bill is marked paid online only after a configured payment provider sends a valid confirmation for the matching payment. Customer screenshots or entered reference numbers do not settle a bill.
             </p>
 
-            <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>2. No Payout Cycle Delays</h4>
+            <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>2. Provider settlement terms</h4>
             <p className="muted" style={{ margin: '0 0 16px' }}>
-              Unlike food delivery aggregators that retain restaurant revenues for 7 to 14 days, your money arrives immediately on every completed transaction.
+              Payment timing, settlement, and any provider fees are governed by the restaurant's payment provider and merchant agreement.
             </p>
 
             <h4 style={{ margin: '0 0 6px', fontSize: 15 }}>3. Real Time Webhook Verification</h4>
             <p className="muted" style={{ margin: 0 }}>
-              Our webhook listener instantly verifies receipt of funds, sounds an acoustic chime on your kitchen screen, and marks the table order as paid in real time.
+              Mesa checks the provider's signed payment callback and matching amount before settling an online bill. If online UPI is disabled, staff receive a bill request instead.
             </p>
           </div>
         </Modal>

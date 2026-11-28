@@ -17,7 +17,7 @@ let ownerAgent: TestAgent;
 let customerAgent: TestAgent;
 let uploadDirectory: string | undefined;
 
-describe('Auto-Confirm UPI Payments & Human Psychology Review System', () => {
+describe('Verified UPI payments & customer reviews', () => {
   beforeAll(async () => {
     mongo = await MongoMemoryServer.create();
     process.env.NODE_ENV = 'test';
@@ -57,7 +57,7 @@ describe('Auto-Confirm UPI Payments & Human Psychology Review System', () => {
     }
   });
 
-  it('runs the complete automated UPI confirmation and behavioral review lifecycle', async () => {
+  it('rejects customer self-confirmation, routes bills to staff, and settles only a signed provider payment', async () => {
     // 1. Owner registers restaurant
     const registerRes = await ownerAgent.post('/api/auth/register').send({
       restaurantName: 'The Royal Feast',
@@ -67,17 +67,16 @@ describe('Auto-Confirm UPI Payments & Human Psychology Review System', () => {
     }).expect(201);
     expect(registerRes.body.user.role).toBe('owner');
 
-    // 2. Configure Google Review URL & Auto-Confirm UPI Settings
+    // 2. UPI defaults off; direct UPI/VPA is not treated as payment verification.
     const settingsRes = await ownerAgent.patch('/api/restaurant/settings').send({
       upiId: 'royalfeast@okaxis',
       googleReviewUrl: 'https://g.page/r/royalfeast/review',
-      autoConfirmPayments: true,
+      upiPaymentsEnabled: false,
       enableDishReviews: true,
-      webhookSecret: 'test_whsec_secret123'
     }).expect(200);
     expect(settingsRes.body.restaurant.upiId).toBe('royalfeast@okaxis');
     expect(settingsRes.body.restaurant.googleReviewUrl).toBe('https://g.page/r/royalfeast/review');
-    expect(settingsRes.body.restaurant.autoConfirmPayments).toBe(true);
+    expect(settingsRes.body.restaurant.upiPaymentsEnabled).toBe(false);
 
     // 3. Create category, dishes, and table
     const catRes = await ownerAgent.post('/api/categories').send({
@@ -120,7 +119,7 @@ describe('Auto-Confirm UPI Payments & Human Psychology Review System', () => {
     }).expect(200);
     expect(joinRes.body.customer.name).toBe('Aditya');
     expect(joinRes.body.restaurant.googleReviewUrl).toBe('https://g.page/r/royalfeast/review');
-    expect(joinRes.body.restaurant.autoConfirmPayments).toBe(true);
+    expect(joinRes.body.restaurant.upiPaymentsEnabled).toBe(false);
 
     // 5. Customer places order #1
     const orderRes = await customerAgent.post('/api/customer/orders').send({
@@ -134,15 +133,19 @@ describe('Auto-Confirm UPI Payments & Human Psychology Review System', () => {
     const orderId = orderRes.body.order.id;
     expect(orderRes.body.order.paymentStatus).toBe('UNPAID');
 
-    // 6. Test AUTO-CONFIRM UPI endpoint
+    // 6. Customer-supplied UTR cannot settle an order.
     const autoConfirmRes = await customerAgent.post(`/api/customer/orders/${orderId}/auto-confirm?token=${qrToken}`)
       .send({ transactionReference: 'UPI-UTR-987654321012' })
-      .expect(200);
-    expect(autoConfirmRes.body.success).toBe(true);
-    expect(autoConfirmRes.body.order.paymentStatus).toBe('PAID');
-    expect(autoConfirmRes.body.order.paymentMethod).toBe('UPI');
-    expect(autoConfirmRes.body.order.autoConfirmed).toBe(true);
-    expect(autoConfirmRes.body.order.transactionReference).toBe('UPI-UTR-987654321012');
+      .expect(410);
+    expect(autoConfirmRes.body.error.code).toBe('CUSTOMER_CONFIRMATION_REMOVED');
+    const paymentIntentRes = await customerAgent.post(`/api/customer/orders/${orderId}/payment-intent?token=${qrToken}`).send({}).expect(403);
+    expect(paymentIntentRes.body.error.code).toBe('UPI_PAYMENTS_DISABLED');
+    const billRequestRes = await customerAgent.post(`/api/customer/service-request?token=${qrToken}`).send({
+      token: qrToken,
+      type: 'BILL',
+      notes: `Bill requested for order ${orderId}`
+    }).expect(201);
+    expect(billRequestRes.body.request.type).toBe('BILL');
 
     // 7. Customer submits a 5-Star Delighted Review (Positive Sentiment)
     const review5StarRes = await customerAgent.post(`/api/customer/reviews?token=${qrToken}`)
@@ -167,7 +170,23 @@ describe('Auto-Confirm UPI Payments & Human Psychology Review System', () => {
     expect(googleClickRes.body.success).toBe(true);
     expect(googleClickRes.body.googleReviewClicked).toBe(true);
 
-    // 9. Customer places Order #2 (to test Webhook payment and unhappy review recovery)
+    // 9. Configure supported provider credentials, then test signed webhook settlement.
+    await ownerAgent.patch('/api/restaurant/settings').send({
+      paymentGateway: 'razorpay',
+      gatewayKeyId: 'rzp_test_key',
+      gatewayKeySecret: 'rzp_test_secret',
+      webhookSecret: 'test_whsec_secret123',
+      upiPaymentsEnabled: true
+    }).expect(200);
+    const privateSettings = await ownerAgent.get('/api/restaurant/settings').expect(200);
+    expect(privateSettings.body.restaurant.gatewayKeySecret).toBeUndefined();
+    expect(privateSettings.body.restaurant.webhookSecret).toBeUndefined();
+    expect(privateSettings.body.restaurant.paymentCredentialsConfigured).toBe(true);
+    const storedCredentials = await mongoose.connection.collection('restaurants').findOne({ gatewayKeyId: 'rzp_test_key' });
+    expect(storedCredentials?.gatewayKeySecret).not.toBe('rzp_test_secret');
+    expect(String(storedCredentials?.gatewayKeySecret)).toMatch(/^enc:v1:/);
+
+    // Customer places Order #2 (to test webhook payment and unhappy review recovery)
     const order2Res = await customerAgent.post('/api/customer/orders').send({
       token: qrToken,
       idempotencyKey: 'test-order-auto-confirm-2',

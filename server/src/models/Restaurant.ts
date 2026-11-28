@@ -1,4 +1,5 @@
 import { model, Schema, Types } from 'mongoose';
+import { decryptPaymentSecret, encryptPaymentSecret } from '../utils/paymentSecrets.js';
 
 const restaurantSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
@@ -15,11 +16,13 @@ const restaurantSchema = new Schema({
   gstPercentage: { type: Number, min: 0, max: 28, default: 5 },
   upiId: { type: String, trim: true, maxlength: 100, default: '' },
   googleReviewUrl: { type: String, trim: true, default: '' },
-  autoConfirmPayments: { type: Boolean, default: true },
+  upiPaymentsEnabled: { type: Boolean, default: false },
+  // Kept for legacy documents only. Customer self-confirmation is never trusted.
+  autoConfirmPayments: { type: Boolean, default: false },
   paymentGateway: { type: String, enum: ['direct_upi', 'razorpay', 'cashfree', 'custom'], default: 'direct_upi' },
   gatewayKeyId: { type: String, trim: true, default: '' },
-  gatewayKeySecret: { type: String, trim: true, default: '' },
-  webhookSecret: { type: String, trim: true, default: '' },
+  gatewayKeySecret: { type: String, trim: true, default: '', set: encryptPaymentSecret, get: decryptPaymentSecret },
+  webhookSecret: { type: String, trim: true, default: '', set: encryptPaymentSecret, get: decryptPaymentSecret },
   enableDishReviews: { type: Boolean, default: true },
   requireCustomerOtp: { type: Boolean, default: false },
   defaultLanguage: { type: String, enum: ['en', 'hi', 'mr'], default: 'en' },
@@ -40,6 +43,7 @@ export interface RestaurantDoc {
   upiId?: string;
   googleReviewUrl?: string;
   autoConfirmPayments?: boolean;
+  upiPaymentsEnabled?: boolean;
   paymentGateway?: 'direct_upi' | 'razorpay' | 'cashfree' | 'custom';
   gatewayKeyId?: string;
   gatewayKeySecret?: string;

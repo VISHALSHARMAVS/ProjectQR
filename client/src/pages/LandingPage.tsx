@@ -18,8 +18,8 @@ const faqs: FaqItem[] = [
     answer: 'No hardware purchase is required. You can print QR stands for each dining table and your staff can use any existing tablet, smartphone, or kitchen display monitor through a standard web browser.'
   },
   {
-    question: 'How does direct UPI settlement work for busy rush hours?',
-    answer: 'Guest payments route directly to your restaurant merchant UPI VPA with zero platform commission. Transactions are verified in real time, and tickets automatically update to paid status with an acoustic chime so your team never has to inspect customer phone screens.'
+    question: 'Can guests pay by UPI?',
+    answer: 'Online UPI checkout can be enabled when a restaurant connects a supported payment provider and configures payment verification. Otherwise, guests request the bill and restaurant staff handle payment.'
   },
   {
     question: 'Can friends sitting at the same table order together or split bills?',
@@ -184,9 +184,9 @@ export default function LandingPage() {
                     <span className="pill green" style={{ fontSize: 11, fontWeight: 600 }}>Guest Experience</span>
                     <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Table 4 · PIN Active</span>
                   </div>
-                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Table QR & Direct UPI</strong>
+                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Table QR ordering</strong>
                   <p className="muted" style={{ fontSize: 13, margin: '0 0 14px', lineHeight: 1.5 }}>
-                    Guests scan the table QR code, browse live dishes, and pay directly via any UPI app with instant settlement.
+                    Guests scan the table QR code, browse dishes, place an order, and request their bill. Provider-verified UPI is available when configured by the restaurant.
                   </p>
                   <div style={{ background: 'var(--paper-elevated)', borderRadius: 8, padding: 10, border: '1px solid var(--line)', fontSize: 12, display: 'flex', justifyContent: 'space-between', color: 'var(--ink)' }}>
                     <span>Dal Makhani, 2x Garlic Naan</span>
@@ -269,7 +269,7 @@ export default function LandingPage() {
                   <strong style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>The connected table system</strong>
                   <ul style={{ paddingLeft: 18, margin: 0, fontSize: 13, lineHeight: 1.8 }}>
                     <li>Guests scan their table QR code, browse live dish availability, and place orders directly</li>
-                    <li>Direct UPI settlement verifies payments automatically with acoustic alerts and instant receipts</li>
+                    <li>Provider-verified UPI updates payment status when configured; otherwise staff handle bill requests</li>
                     <li>Kitchen display screens organize prep queues by station with accurate order timers</li>
                     <li>Table-side dining feedback alerts floor managers to guest concerns before diners depart</li>
                   </ul>
@@ -301,8 +301,8 @@ export default function LandingPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 18 }}>
             {[
               {
-                title: 'Direct UPI settlement',
-                desc: 'Guests pay instantly with Google Pay, PhonePe, or Paytm with immediate verification. Funds route directly to your merchant account with zero platform commission.'
+                title: 'Optional verified UPI',
+                desc: 'Restaurants can enable UPI checkout with a supported provider and verified payment callbacks. Staff handle bills when online payments are off.'
               },
               {
                 title: 'Role-gated security',
@@ -359,8 +359,8 @@ export default function LandingPage() {
                   desc: 'Incoming tickets chime on kitchen screens, displaying table number, preparation timer, and specific item instructions.'
                 },
                 {
-                  title: 'Direct settlement & floor turnover',
-                  desc: 'Guests settle directly via UPI with zero commission. Waiters serve fresh food and managers track turnover on any screen.'
+                  title: 'Bill requests & floor service',
+                  desc: 'Guests request a bill from their phone and staff respond at the table. Restaurants can enable provider-verified UPI when configured.'
                 }
               ].map((s, idx) => (
                 <ScrollReveal key={idx} delay={idx * 80}>
@@ -400,8 +400,8 @@ export default function LandingPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 20 }}>
               {[
                 {
-                  title: 'Direct UPI settlement · 0% platform fee',
-                  desc: 'Guest payments route straight to your restaurant merchant UPI VPA. Mesa never acts as an intermediary, holds your payouts, or deducts transaction fees.'
+                  title: 'Restaurant-controlled bill payments',
+                  desc: 'Keep online UPI disabled and let staff handle bill requests, or configure a supported payment provider for verified online checkout.'
                 },
                 {
                   title: 'Zero app download or guest signup',

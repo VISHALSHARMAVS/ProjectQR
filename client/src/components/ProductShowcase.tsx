@@ -92,7 +92,7 @@ export function ProductShowcase() {
                 <div>
                   <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>The Olive Tree Bistro</h3>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                    Table 4 · PIN: <strong>7712</strong> · UPI auto confirm
+                    Table 4 · PIN: <strong>7712</strong> · Provider verified
                   </div>
                 </div>
               </div>

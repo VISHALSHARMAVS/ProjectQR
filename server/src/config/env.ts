@@ -28,6 +28,7 @@ const schema = z.object({
     })
     .default('mongodb://127.0.0.1:27017/projectqr'),
   SESSION_SECRET: z.string().min(32).default('local-dev-session-secret-change-before-deploy'),
+  PAYMENT_CREDENTIALS_KEY: optionalEnvString.refine((value) => !value || value.length >= 32, 'PAYMENT_CREDENTIALS_KEY must contain at least 32 characters.'),
   OTP_SECRET: z.string().min(32).default('local-dev-otp-secret-change-before-deploy'),
   OTP_MODE: z.enum(['mock', 'sms', 'verify']).default('mock'),
   EMAIL_MODE: z.enum(['mock', 'resend']).default('mock'),
@@ -63,6 +64,7 @@ const hasAnyTwilioSetting = [
 ].some(Boolean);
 const hasExactlyOneTwilioSender = Boolean(parsed.data.TWILIO_FROM) !== Boolean(parsed.data.TWILIO_MESSAGING_SERVICE_SID);
 const hasTwilioCredentials = Boolean(parsed.data.TWILIO_ACCOUNT_SID && parsed.data.TWILIO_AUTH_TOKEN);
+const resendConfigured = Boolean(parsed.data.RESEND_API_KEY && parsed.data.EMAIL_FROM);
 const invalidTwilioConfiguration = hasAnyTwilioSetting && (
   !hasTwilioCredentials ||
   (parsed.data.OTP_MODE === 'sms' && !hasExactlyOneTwilioSender) ||
@@ -73,6 +75,13 @@ if (invalidTwilioConfiguration || (parsed.data.OTP_MODE === 'verify' && !hasTwil
     TWILIO: [parsed.data.OTP_MODE === 'verify'
       ? 'OTP_MODE=verify requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID.'
       : 'Set Account SID and Auth Token, and set exactly one of TWILIO_FROM or TWILIO_MESSAGING_SERVICE_SID when OTP_MODE=sms.']
+  });
+  process.exit(1);
+}
+
+if (parsed.data.EMAIL_MODE === 'resend' && !resendConfigured) {
+  console.error('Invalid server configuration:', {
+    RESEND: ['EMAIL_MODE=resend requires both RESEND_API_KEY and EMAIL_FROM.']
   });
   process.exit(1);
 }
@@ -89,6 +98,9 @@ if (parsed.data.NODE_ENV === 'production') {
   if (!process.env.MONGODB_URI || !process.env.CLIENT_ORIGIN || !process.env.PUBLIC_APP_URL) {
     throw new Error('MONGODB_URI, CLIENT_ORIGIN and PUBLIC_APP_URL must be explicitly configured in production.');
   }
+  if (parsed.data.EMAIL_MODE !== 'resend' || !resendConfigured) {
+    throw new Error('Production requires EMAIL_MODE=resend with RESEND_API_KEY and EMAIL_FROM configured.');
+  }
   const publicOrigin = new URL(parsed.data.PUBLIC_APP_URL);
   const clientOrigin = new URL(parsed.data.CLIENT_ORIGIN);
   if (publicOrigin.protocol !== 'https:' || clientOrigin.protocol !== 'https:' || ['localhost', '127.0.0.1'].includes(publicOrigin.hostname) || ['localhost', '127.0.0.1'].includes(clientOrigin.hostname)) {
@@ -100,7 +112,7 @@ export const env = {
   ...parsed.data,
   twilioSmsConfigured: Boolean(parsed.data.TWILIO_ACCOUNT_SID && parsed.data.TWILIO_AUTH_TOKEN && hasExactlyOneTwilioSender),
   twilioVerifyConfigured: Boolean(parsed.data.TWILIO_ACCOUNT_SID && parsed.data.TWILIO_AUTH_TOKEN && parsed.data.TWILIO_VERIFY_SERVICE_SID),
-  resendConfigured: Boolean(parsed.data.RESEND_API_KEY && parsed.data.EMAIL_FROM),
+  resendConfigured,
   cloudinaryConfigured: Boolean((parsed.data.CLOUDINARY_CLOUD_NAME && parsed.data.CLOUDINARY_API_KEY && parsed.data.CLOUDINARY_API_SECRET) || parsed.data.CLOUDINARY_URL),
   cookieSecure: parsed.data.COOKIE_SECURE === 'true' || parsed.data.NODE_ENV === 'production',
   uploadPath: parsed.data.UPLOAD_DIR

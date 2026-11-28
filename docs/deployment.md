@@ -19,6 +19,20 @@ With a Twilio trial, Verify can send only to numbers verified in the Twilio Cons
 
 ## Other deployment notes
 
+## Configure Resend email verification
+
+Email verification and password reset use Resend's email API. Development and tests use mock delivery; production refuses to start unless Resend is configured, so it cannot silently report that a mock email was sent.
+
+1. In Resend, add a sending domain you control and publish the DNS records Resend provides. Wait for the domain to be verified before using it as a sender. See [Resend domain verification](https://resend.com/docs/dashboard/domains/introduction).
+2. Create a restricted sending API key for the verified domain in Resend. Resend supports sending-only keys; avoid using an unrestricted key for this app.
+3. In Render, open the ProjectQR web service's **Environment** settings and set:
+   - `EMAIL_MODE=resend`
+   - `RESEND_API_KEY` to the private API key
+   - `EMAIL_FROM` to a sender on the verified domain, for example `Mesa <verify@yourdomain.com>`
+4. Save the environment and redeploy/restart. Test registration with an email address you can access, then check the Resend email logs and verify the code in ProjectQR.
+
+Keep the API key only in Render's environment or a local untracked `.env`. Never add it to Vite/client variables, Git, screenshots, or chat. Resend's send endpoint is called only by the server. If delivery fails, registration/reset returns an error instead of returning a mock code.
+
 - Keep the MongoDB Atlas database. Restrict Atlas Network Access to the Render service's outbound addresses where practical; avoid leaving `0.0.0.0/0` as a permanent rule.
 - Menu images use local files. The free preview has ephemeral storage, so uploaded images can disappear after restarts or deploys. Use object storage or a persistent disk before relying on uploaded images.
 - The free web service spins down after inactivity, so the first request may take about a minute to wake it. This is suitable for previewing and iteration, not an always-on service.

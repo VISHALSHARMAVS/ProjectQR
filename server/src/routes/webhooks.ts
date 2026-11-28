@@ -59,22 +59,26 @@ webhooksRouter.post('/payment', async (req, res) => {
     return res.json({ status: 'already_settled', orderNumber: order.orderNumber });
   }
 
-  if (parsed.paidAmountPaise !== undefined && parsed.paidAmountPaise < order.totalPaise) {
-    throw new AppError(400, 'UNDERPAID', `Received payment amount (${parsed.paidAmountPaise}) is less than order total (${order.totalPaise}).`);
-  }
-
-  // Enforce signature check when webhook secret is configured (fail closed)
+  // Provider callbacks are trusted only for a restaurant with online UPI enabled,
+  // a supported provider, a configured webhook secret, and a valid signature.
   const restaurant = await Restaurant.findById(order.restaurantId) as unknown as RestaurantDoc | null;
-  if (restaurant?.webhookSecret) {
-    const adapter = resolvePaymentAdapter(restaurant);
-    const rawPayload = req.rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
-    const valid = adapter.verifySignature(rawPayload, headers, restaurant.webhookSecret);
-    if (!valid) {
-      throw new AppError(401, 'INVALID_SIGNATURE', 'Webhook signature verification failed.');
-    }
+  if (!restaurant?.upiPaymentsEnabled || !['razorpay', 'cashfree'].includes(restaurant.paymentGateway || '') || !restaurant.webhookSecret) {
+    throw new AppError(403, 'PAYMENTS_NOT_CONFIGURED', 'Verified online payments are not configured for this restaurant.');
+  }
+  const adapter = resolvePaymentAdapter(restaurant);
+  const rawPayload = req.rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+  if (!adapter.verifySignature(rawPayload, headers, restaurant.webhookSecret)) {
+    throw new AppError(401, 'INVALID_SIGNATURE', 'Webhook signature verification failed.');
+  }
+  const verifiedEvent = adapter.parseWebhookPayload(body);
+  if (verifiedEvent.ignored || !verifiedEvent.paymentId) {
+    return res.status(200).json({ status: 'ignored', reason: verifiedEvent.ignoreReason || 'incomplete_payment_event' });
+  }
+  if (verifiedEvent.paidAmountPaise === undefined || verifiedEvent.paidAmountPaise !== order.totalPaise) {
+    throw new AppError(400, 'AMOUNT_MISMATCH', 'The verified payment amount does not match this order total.');
   }
 
-  const { paymentMethod, transactionReference, paymentId } = parsed;
+  const { paymentMethod, transactionReference, paymentId } = verifiedEvent;
 
   const result = await settleOrderRecord({
     orderId: order._id,

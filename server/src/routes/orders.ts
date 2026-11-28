@@ -239,6 +239,10 @@ customerOrders.post('/:id/payment-intent', async (req, res) => {
   const restaurant = await Restaurant.findById(req.customer!.restaurantId) as unknown as RestaurantDoc | null;
   if (!restaurant) throw new AppError(404, 'RESTAURANT_NOT_FOUND', 'Restaurant not found.');
 
+  if (!restaurant.upiPaymentsEnabled || !['razorpay', 'cashfree'].includes(restaurant.paymentGateway || '')) {
+    throw new AppError(403, 'UPI_PAYMENTS_DISABLED', 'Online UPI payment is not enabled for this restaurant. Please ask the waiter for your bill.');
+  }
+
   const adapter = resolvePaymentAdapter(restaurant);
   const paymentIntent = await adapter.createPaymentIntent(order, restaurant);
 
@@ -249,53 +253,8 @@ customerOrders.post('/:id/payment-intent', async (req, res) => {
   res.json({ paymentIntent });
 });
 
-const autoConfirmSchema = z.object({
-  token: z.string().optional(),
-  transactionReference: z.string().trim().min(6, 'Enter a valid UPI Reference / UTR number (at least 6 characters)').max(100),
-  paymentMethod: z.enum(['UPI', 'CARD']).default('UPI')
-});
-
 customerOrders.post('/:id/auto-confirm', async (req, res) => {
-  if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid order identifier.');
-  const parsed = autoConfirmSchema.safeParse(req.body);
-  if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', 'Invalid payment confirmation data.');
-
-  const restaurant = await Restaurant.findById(req.customer!.restaurantId);
-  if (!restaurant?.autoConfirmPayments) {
-    throw new AppError(403, 'AUTO_CONFIRM_DISABLED', 'Self-confirmation is not enabled for this restaurant. Please pay at the counter or wait for staff verification.');
-  }
-
-  const tabId = req.customer!.tabId || 'main';
-  const filter: Record<string, unknown> = {
-    _id: req.params.id,
-    tableId: req.customer!.tableId,
-    restaurantId: req.customer!.restaurantId
-  };
-  if (tabId !== 'main') {
-    filter.tabId = tabId;
-  }
-
-  const order = await Order.findOne(filter) as unknown as OrderDoc | null;
-
-  if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found.');
-  if (order.paymentStatus === 'PAID') {
-    const table = await DiningTable.findOne({ _id: order.tableId, restaurantId: order.restaurantId }).select('label needsClearing');
-    return res.json({ order: serializeOrder(order, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) }) });
-  }
-
-  const result = await settleOrderRecord({
-    orderId: order._id,
-    restaurantId: req.customer!.restaurantId,
-    paymentMethod: parsed.data.paymentMethod,
-    autoConfirmed: true,
-    transactionReference: parsed.data.transactionReference
-  });
-
-  res.json({
-    success: true,
-    order: result.order,
-    message: 'Payment verified and settled successfully!'
-  });
+  throw new AppError(410, 'CUSTOMER_CONFIRMATION_REMOVED', 'Customer payment confirmation is not accepted. Payment must be verified by the payment provider or restaurant staff.');
 });
 
 restaurantOrders.use(requireStaff);

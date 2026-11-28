@@ -314,7 +314,10 @@ describe('Mesa Production Reliability & QA Remediation Regression Suite', () => 
     }).expect(201);
 
     await restA.patch('/api/restaurant/settings').send({
-      autoConfirmPayments: true,
+      paymentGateway: 'razorpay',
+      gatewayKeyId: 'rzp_test_alpha',
+      gatewayKeySecret: 'alpha_test_gateway_secret',
+      upiPaymentsEnabled: true,
       webhookSecret: 'alpha_whsec_test_123'
     }).expect(200);
 
@@ -368,7 +371,7 @@ describe('Mesa Production Reliability & QA Remediation Regression Suite', () => 
       .send(underpayPayload)
       .expect(401);
 
-    // Webhook 2: Underpayment rejected (400 UNDERPAID)
+    // Webhook 2: Underpayment rejected (400 AMOUNT_MISMATCH)
     const underpayBody = JSON.stringify({
       event: 'payment.captured',
       payload: { payment: { entity: { id: 'pay_under', order_id: orderId, amount: 1000, method: 'upi' } } }
@@ -380,7 +383,7 @@ describe('Mesa Production Reliability & QA Remediation Regression Suite', () => 
       .set('x-razorpay-signature', underpaySig)
       .send(underpayBody)
       .expect(400);
-    expect(underRes.body.error.code).toBe('UNDERPAID');
+    expect(underRes.body.error.code).toBe('AMOUNT_MISMATCH');
 
     // Webhook 3: Valid signed webhook settles order (200)
     const validBody = JSON.stringify({

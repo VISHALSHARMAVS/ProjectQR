@@ -146,8 +146,11 @@ export class ResendEmailDelivery implements EmailDelivery {
     const subject = isRegister
       ? `${input.code} is your Mesa verification code`
       : `${input.code} is your Mesa password reset code`;
+    const safeRestaurantName = input.restaurantName?.replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[character]!) || '';
     const heading = isRegister
-      ? `Verify your restaurant${input.restaurantName ? ` (${input.restaurantName})` : ''}`
+      ? `Verify your restaurant${safeRestaurantName ? ` (${safeRestaurantName})` : ''}`
       : 'Reset your Mesa password';
     const bodyText = isRegister
       ? `Use this 6-digit code to verify your email and finish creating your restaurant workspace: ${input.code}. It expires in 10 minutes.`
@@ -164,24 +167,30 @@ export class ResendEmailDelivery implements EmailDelivery {
       </div>
     `;
 
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: this.from,
-        to: [input.to],
-        subject,
-        html,
-        text: bodyText
-      })
-    });
+    let response: Response;
+    try {
+      response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({
+          from: this.from,
+          to: [input.to],
+          subject,
+          html,
+          text: bodyText
+        })
+      });
+    } catch (error) {
+      console.error('[ResendEmailDelivery] Request failed:', error instanceof Error ? error.name : 'UnknownError');
+      throw new AppError(502, 'EMAIL_DELIVERY_FAILED', 'Could not send verification email right now. Please try again in a moment.');
+    }
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      console.error('[ResendEmailDelivery] Failed to send email:', response.status, errText);
+      console.error('[ResendEmailDelivery] Provider rejected email with HTTP status:', response.status);
       throw new AppError(502, 'EMAIL_DELIVERY_FAILED', 'Could not send verification email right now. Please try again in a moment.');
     }
 
@@ -190,8 +199,12 @@ export class ResendEmailDelivery implements EmailDelivery {
 }
 
 export function createEmailDelivery(): EmailDelivery {
+  if (env.NODE_ENV === 'test') return new MockEmailDelivery();
   if (env.EMAIL_MODE === 'resend' && env.resendConfigured) {
     return new ResendEmailDelivery(env.RESEND_API_KEY!, env.EMAIL_FROM!);
+  }
+  if (env.NODE_ENV === 'production') {
+    throw new Error('Email delivery is not configured. Set EMAIL_MODE=resend, RESEND_API_KEY, and EMAIL_FROM.');
   }
   return new MockEmailDelivery();
 }

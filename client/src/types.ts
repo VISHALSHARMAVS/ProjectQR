@@ -16,6 +16,7 @@ export interface RestaurantInfo {
   requireCustomerOtp?: boolean;
   googleReviewUrl?: string;
   autoConfirmPayments?: boolean;
+  upiPaymentsEnabled?: boolean;
   paymentGateway?: 'direct_upi' | 'razorpay' | 'cashfree' | 'custom';
   gatewayKeyId?: string;
   gatewayKeySecret?: string;

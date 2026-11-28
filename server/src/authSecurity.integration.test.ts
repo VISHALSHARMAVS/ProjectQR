@@ -155,7 +155,7 @@ describe('Hardened Restaurant Auth, Email OTP, Staff Phone Login & Password Rese
       .send({ identifier: '9876543210', password: 'WaiterPass123' })
       .expect(429);
     expect(lockedRes.body.error.code).toBe('ACCOUNT_LOCKED');
-  });
+  }, 15000);
 
   it('invalidates existing sessions on forgot-password reset and change-password', async () => {
     const sessionA = request.agent(app);

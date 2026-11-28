@@ -134,6 +134,10 @@ export class RazorpayAdapter implements PaymentProviderAdapter {
     const paymentNotes = (paymentEntity.notes as Record<string, unknown> | undefined) ?? {};
     const acquirer = (paymentEntity.acquirer_data as Record<string, unknown> | undefined) ?? {};
 
+    if (paymentEntity.method !== 'upi' || typeof paymentEntity.id !== 'string') {
+      return { ignored: true, ignoreReason: 'not_a_verified_upi_payment', paymentMethod: 'UPI' };
+    }
+
     const orderIdentifier =
       (orderEntity.receipt as string | undefined) ||
       (orderNotes.orderNumber as string | undefined) ||
@@ -151,14 +155,12 @@ export class RazorpayAdapter implements PaymentProviderAdapter {
 
     const paymentId = paymentEntity.id as string | undefined;
     const paidAmountPaise = typeof paymentEntity.amount === 'number' ? paymentEntity.amount : undefined;
-    const method = paymentEntity.method === 'card' ? 'CARD' : 'UPI';
-
     return {
       ignored: false,
       orderIdentifier,
       transactionReference,
       paymentId,
-      paymentMethod: method,
+      paymentMethod: 'UPI',
       paidAmountPaise
     };
   }
@@ -245,6 +247,10 @@ export class CashfreeAdapter implements PaymentProviderAdapter {
     const orderData = (data.order as Record<string, unknown> | undefined) ?? {};
     const paymentData = (data.payment as Record<string, unknown> | undefined) ?? {};
 
+    if (paymentData.payment_group !== 'upi' || !paymentData.cf_payment_id) {
+      return { ignored: true, ignoreReason: 'not_a_verified_upi_payment', paymentMethod: 'UPI' };
+    }
+
     const orderIdentifier =
       (orderData.order_id as string | undefined) ||
       (body.orderNumber as string | undefined) ||
@@ -256,7 +262,7 @@ export class CashfreeAdapter implements PaymentProviderAdapter {
       typeof paymentData.payment_amount === 'number'
         ? Math.round(paymentData.payment_amount * 100)
         : undefined;
-    const paymentMethod = paymentData.payment_group === 'credit_card' || paymentData.payment_group === 'debit_card' ? 'CARD' : 'UPI';
+    const paymentMethod = 'UPI';
 
     return {
       ignored: false,
@@ -292,7 +298,7 @@ export class DirectBankAcquirerAdapter implements PaymentProviderAdapter {
       upiId,
       upiUri: buildUpiUri(upiId, restaurant.name, order.totalPaise, order.orderNumber),
       supportsAutoWebhook: Boolean(restaurant.webhookSecret),
-      supportsManualUtr: true
+      supportsManualUtr: false
     };
   }
 

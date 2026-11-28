@@ -6,7 +6,7 @@ import { ErrorPanel, Loading, Modal } from '../../components/ui';
 import type { RestaurantInfo, StaffUser, UserPermissions, UserRole } from '../../types';
 import { BRAND_COLOR_PRESETS, extractDominantColor } from '../../lib/theme';
 
-interface SettingsPayload { restaurant: RestaurantInfo }
+interface SettingsPayload { restaurant: RestaurantInfo & { paymentCredentialsConfigured?: boolean; webhookSecretConfigured?: boolean } }
 interface SettingsForm {
   name: string;
   description: string;
@@ -22,8 +22,10 @@ interface SettingsForm {
   upiId: string;
   requireCustomerOtp: boolean;
   googleReviewUrl: string;
-  autoConfirmPayments: boolean;
+  upiPaymentsEnabled: boolean;
   paymentGateway: 'direct_upi' | 'razorpay' | 'cashfree' | 'custom';
+  gatewayKeyId: string;
+  gatewayKeySecret: string;
   webhookSecret: string;
   enableDishReviews: boolean;
   defaultLanguage: 'en' | 'hi' | 'mr';
@@ -59,9 +61,11 @@ export default function SettingsPage() {
     upiId: overrides.upiId ?? restaurant?.upiId ?? '',
     requireCustomerOtp: overrides.requireCustomerOtp ?? restaurant?.requireCustomerOtp ?? false,
     googleReviewUrl: overrides.googleReviewUrl ?? restaurant?.googleReviewUrl ?? '',
-    autoConfirmPayments: overrides.autoConfirmPayments ?? restaurant?.autoConfirmPayments ?? false,
+    upiPaymentsEnabled: overrides.upiPaymentsEnabled ?? restaurant?.upiPaymentsEnabled ?? false,
     paymentGateway: overrides.paymentGateway ?? restaurant?.paymentGateway ?? 'direct_upi',
-    webhookSecret: overrides.webhookSecret ?? restaurant?.webhookSecret ?? '',
+    gatewayKeyId: overrides.gatewayKeyId ?? restaurant?.gatewayKeyId ?? '',
+    gatewayKeySecret: overrides.gatewayKeySecret ?? '',
+    webhookSecret: overrides.webhookSecret ?? '',
     enableDishReviews: overrides.enableDishReviews ?? restaurant?.enableDishReviews ?? true,
     defaultLanguage: overrides.defaultLanguage ?? restaurant?.defaultLanguage ?? 'en'
   };
@@ -96,7 +100,12 @@ export default function SettingsPage() {
   const save = useMutation({
     mutationFn: async () => {
       // 1. Save general settings
-      const response = await api.patch<SettingsPayload>('/restaurant/settings', form);
+      const { gatewayKeySecret, webhookSecret, ...settings } = form;
+      const paymentSecrets = {
+        ...(gatewayKeySecret ? { gatewayKeySecret } : {}),
+        ...(webhookSecret ? { webhookSecret } : {})
+      };
+      const response = await api.patch<SettingsPayload>('/restaurant/settings', { ...settings, ...paymentSecrets });
       // 2. Upload logo if chosen from local storage
       if (logoFile) {
         const uploadRes = await api.upload<{ restaurant: RestaurantInfo; logoUrl: string }>('/restaurant/logo', logoFile, 'logo');
@@ -129,9 +138,11 @@ export default function SettingsPage() {
         upiId: response.restaurant.upiId ?? '',
         requireCustomerOtp: response.restaurant.requireCustomerOtp ?? false,
         googleReviewUrl: response.restaurant.googleReviewUrl ?? '',
-        autoConfirmPayments: response.restaurant.autoConfirmPayments ?? false,
+        upiPaymentsEnabled: response.restaurant.upiPaymentsEnabled ?? false,
         paymentGateway: response.restaurant.paymentGateway ?? 'direct_upi',
-        webhookSecret: response.restaurant.webhookSecret ?? '',
+        gatewayKeyId: response.restaurant.gatewayKeyId ?? '',
+        gatewayKeySecret: '',
+        webhookSecret: '',
         enableDishReviews: response.restaurant.enableDishReviews ?? true,
         defaultLanguage: response.restaurant.defaultLanguage ?? 'en'
       });
@@ -474,49 +485,29 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Dynamic UPI Payment Settings & Auto-Confirm */}
+      {/* Verified UPI payment settings */}
       <div style={{ padding: 18, background: 'var(--soft-green)', borderRadius: 14, border: '1px solid var(--green)', margin: '18px 0' }}>
         <div>
           <strong style={{ fontSize: 15, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--green)' }}>
-            UPI Payment Integration & Rush-Hour Auto-Confirm
+            Online UPI payments
           </strong>
           <p className="muted" style={{ margin: '4px 0 14px', fontSize: 13 }}>
-            Configure your business UPI ID and automated payment verification so staff never have to stand around checking diner phone screens during busy rush hours.
+            Enable UPI only after configuring a supported payment provider and its signed webhook. When disabled, customers can ask the waiter for their bill.
           </p>
         </div>
-        <div className="field" style={{ marginBottom: 14 }}>
-          <label htmlFor="restaurant-upi-id" style={{ color: 'var(--green)', fontWeight: 650 }}>
-            Restaurant UPI ID / VPA <span className="muted">(e.g. cafe@okaxis, 9876543210@paytm, business@hdfcbank)</span>
-          </label>
-          <input
-            className="input"
-            id="restaurant-upi-id"
-            maxLength={100}
-            disabled={!canEdit}
-            placeholder="e.g. yourrestaurant@upi"
-            value={form.upiId}
-            onChange={(e) => setOverrides((current) => ({ ...current, upiId: e.target.value.trim() }))}
-          />
-          <span className="muted" style={{ fontSize: 11, marginTop: 4, display: 'block' }}>
-            Direct settlement: payments go straight from customer bank account to your merchant bank account with zero platform commission.
-          </span>
-        </div>
-
         <div style={{ padding: 12, background: 'var(--paper)', borderRadius: 10, border: '1px solid var(--line)', marginBottom: 14 }}>
           <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: canEdit ? 'pointer' : 'default' }}>
             <input
               type="checkbox"
               disabled={!canEdit}
-              checked={Boolean(form.autoConfirmPayments)}
-              onChange={(e) => setOverrides((current) => ({ ...current, autoConfirmPayments: e.target.checked }))}
+              checked={Boolean(form.upiPaymentsEnabled)}
+              onChange={(e) => setOverrides((current) => ({ ...current, upiPaymentsEnabled: e.target.checked }))}
               style={{ marginTop: 3 }}
             />
             <div>
-              <strong style={{ fontSize: 13, color: 'var(--green)', display: 'block' }}>
-                ⚡ Enable 1-Tap UPI Auto-Confirmation
-              </strong>
+              <strong style={{ fontSize: 13, color: 'var(--green)', display: 'block' }}>Enable provider-verified UPI checkout</strong>
               <span className="muted" style={{ fontSize: 12 }}>
-                Allows diners to tap "I've Paid via UPI" with optional UTR / Reference ID. Automatically settles the order and updates kitchen and floor maps instantly with pleasant chimes.
+                Customers cannot confirm their own payment. Bills are marked paid only after a valid provider webhook or staff settlement.
               </span>
             </div>
           </label>
@@ -534,22 +525,34 @@ export default function SettingsPage() {
               value={form.paymentGateway}
               onChange={(e) => setOverrides((current) => ({ ...current, paymentGateway: e.target.value as SettingsForm['paymentGateway'] }))}
             >
-              <option value="direct_upi">Direct UPI (Dynamic QR & Intent)</option>
+              <option value="direct_upi">No provider verification (waiter handles bill)</option>
               <option value="razorpay">Razorpay UPI Webhook</option>
               <option value="cashfree">Cashfree UPI Webhook</option>
-              <option value="custom">Soundbox / Custom Gateway</option>
+              <option value="custom">Custom bank integration (not currently supported)</option>
             </select>
           </div>
 
           <div className="field">
+            <label htmlFor="gateway-key-id" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Provider API key ID</label>
+            <input id="gateway-key-id" className="input" disabled={!canEdit} autoComplete="off" placeholder="Provider key ID" value={form.gatewayKeyId} onChange={(e) => setOverrides((current) => ({ ...current, gatewayKeyId: e.target.value.trim() }))} />
+          </div>
+
+          <div className="field">
+            <label htmlFor="gateway-key-secret" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Provider API secret</label>
+            <input id="gateway-key-secret" className="input" type="password" disabled={!canEdit} autoComplete="new-password" placeholder={restaurant?.paymentCredentialsConfigured ? 'Saved; enter only to replace' : 'Provider secret'} value={form.gatewayKeySecret} onChange={(e) => setOverrides((current) => ({ ...current, gatewayKeySecret: e.target.value }))} />
+          </div>
+
+          <div className="field">
             <label htmlFor="webhook-secret" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>
-              Webhook Secret <span className="muted">(Optional HMAC key)</span>
+              Webhook signing secret <span className="muted">(required)</span>
             </label>
             <input
               id="webhook-secret"
               className="input"
+              type="password"
               disabled={!canEdit}
-              placeholder="e.g. whsec_..."
+              autoComplete="new-password"
+              placeholder={restaurant?.webhookSecretConfigured ? 'Saved; enter only to replace' : 'Provider webhook secret'}
               value={form.webhookSecret}
               onChange={(e) => setOverrides((current) => ({ ...current, webhookSecret: e.target.value.trim() }))}
             />
@@ -557,7 +560,7 @@ export default function SettingsPage() {
         </div>
 
         <div style={{ marginTop: 10, padding: '8px 12px', background: 'var(--soft-green)', borderRadius: 8, fontSize: 11, color: 'var(--green)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, border: '1px solid var(--line)' }}>
-          <span>Universal Webhook URL: <code>{typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/payment` : '/api/webhooks/payment'}</code></span>
+          <span>Provider webhook endpoint: <code>{typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/payment` : '/api/webhooks/payment'}</code></span>
           <button
             type="button"
             className="btn ghost small"

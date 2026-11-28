@@ -41,7 +41,7 @@ describe('paymentAdapters (Strategy + Adapter pattern)', () => {
     expect(intent.upiUri).toContain('upi://pay?');
     expect(intent.upiUri).toContain('am=450.00');
     expect(intent.supportsAutoWebhook).toBe(true);
-    expect(intent.supportsManualUtr).toBe(true);
+    expect(intent.supportsManualUtr).toBe(false);
   });
 
   it('verifies Razorpay HMAC signature and parses order.paid payload', () => {
@@ -112,5 +112,18 @@ describe('paymentAdapters (Strategy + Adapter pattern)', () => {
       paymentMethod: 'UPI',
       paidAmountPaise: 32050
     });
+  });
+
+  it('ignores captured card payments so an UPI bill cannot be settled through another tender', () => {
+    const razorpay = new RazorpayAdapter();
+    const cashfree = new CashfreeAdapter();
+    expect(razorpay.parseWebhookPayload({
+      event: 'payment.captured',
+      payload: { payment: { entity: { id: 'pay_card_1', method: 'card', amount: 5000 } } }
+    }).ignored).toBe(true);
+    expect(cashfree.parseWebhookPayload({
+      type: 'PAYMENT_SUCCESS_WEBHOOK',
+      data: { payment: { cf_payment_id: 123, payment_group: 'credit_card', payment_amount: 50 } }
+    }).ignored).toBe(true);
   });
 });

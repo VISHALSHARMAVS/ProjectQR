@@ -54,13 +54,10 @@ export default function TrackingPage() {
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState('');
   const [tableVacated, setTableVacated] = useState(false);
-  const [upiConfirming, setUpiConfirming] = useState(false);
-  const [upiRef, setUpiRef] = useState('');
-  const [autoConfirmError, setAutoConfirmError] = useState('');
   const [billSheetOpen, setBillSheetOpen] = useState(false);
   const [selectedPayMethod, setSelectedPayMethod] = useState<'CASH' | 'CARD' | 'UPI' | null>(null);
   const [billRequesting, setBillRequesting] = useState(false);
-  const [billRequestedMethod, setBillRequestedMethod] = useState<'CASH' | 'CARD' | null>(null);
+  const [billRequestedMethod, setBillRequestedMethod] = useState<'CASH' | 'CARD' | 'WAITER' | null>(null);
   const [billError, setBillError] = useState('');
   const [intentLoading, setIntentLoading] = useState(false);
   const [paymentIntent, setPaymentIntent] = useState<PaymentIntentResponse['paymentIntent'] | null>(null);
@@ -94,38 +91,16 @@ export default function TrackingPage() {
     }
   );
 
-  const handleAutoConfirmPayment = async () => {
-    const trimmedRef = upiRef.trim();
-    if (!trimmedRef || trimmedRef.length < 6) {
-      setAutoConfirmError('Please enter your 12-digit UPI Reference / UTR number from your payment app.');
-      return;
-    }
-    setAutoConfirmError('');
-    setUpiConfirming(true);
-    try {
-      await api.post(`/customer/orders/${encodeURIComponent(orderId)}/auto-confirm?token=${encodeURIComponent(token)}`, {
-        transactionReference: trimmedRef
-      });
-      playPaymentSuccessChime();
-      await queryClient.invalidateQueries({ queryKey: ['customer-order', orderId, token] });
-      setTimeout(() => setReviewOpen(true), 600);
-    } catch (err: unknown) {
-      setAutoConfirmError(err instanceof ApiError ? err.message : 'Could not confirm payment. Please ask staff for assistance.');
-    } finally {
-      setUpiConfirming(false);
-    }
-  };
-
-  const handleRequestCashOrCardBill = async (method: 'CASH' | 'CARD') => {
+  const handleRequestBill = async (method: 'CASH' | 'CARD' | null) => {
     setBillError('');
     setBillRequesting(true);
     try {
       await api.post(`/customer/service-request?token=${encodeURIComponent(token)}`, {
         token,
         type: 'BILL',
-        notes: `Payment method: ${method === 'CASH' ? 'Cash' : 'Card'} (Order #${orderQuery.data?.order.orderNumber ?? ''})`
+        notes: `${method ? `Payment method: ${method === 'CASH' ? 'Cash' : 'Card'}. ` : ''}Bill requested for order #${orderQuery.data?.order.orderNumber ?? ''}.`
       });
-      setBillRequestedMethod(method);
+      setBillRequestedMethod(method || 'WAITER');
       setBillSheetOpen(false);
     } catch (err: unknown) {
       setBillError(err instanceof ApiError ? err.message : 'Could not send bill request. Please call a waiter.');
@@ -435,11 +410,11 @@ export default function TrackingPage() {
           <div style={{ marginTop: 16, padding: '16px', background: 'var(--paper-elevated)', border: '1px solid var(--line)', borderRadius: 12 }}>
             {billRequestedMethod ? (
               <div style={{ textAlign: 'center', padding: '6px 0' }}>
-                <div style={{ fontSize: 28, marginBottom: 6 }}>{billRequestedMethod === 'CASH' ? '💵' : '💳'}</div>
+                <div style={{ fontSize: 28, marginBottom: 6 }}>{billRequestedMethod === 'CASH' ? '💵' : billRequestedMethod === 'CARD' ? '💳' : '🧾'}</div>
                 <strong style={{ display: 'block', fontSize: 14, color: 'var(--green)', marginBottom: 4 }}>
-                  {t('billRequestedBanner', lang, { method: billRequestedMethod === 'CASH' ? t('payCash', lang) : t('payCard', lang) })}
+                  {billRequestedMethod === 'WAITER' ? 'Bill requested. A waiter will assist you.' : t('billRequestedBanner', lang, { method: billRequestedMethod === 'CASH' ? t('payCash', lang) : t('payCard', lang) })}
                 </strong>
-                <button
+                {sessionQuery.data?.restaurant?.upiPaymentsEnabled && <button
                   type="button"
                   className="btn ghost small"
                   style={{ marginTop: 8, fontSize: 12 }}
@@ -449,7 +424,7 @@ export default function TrackingPage() {
                   }}
                 >
                   Change payment method
-                </button>
+                </button>}
               </div>
             ) : paymentIntent ? (
               <div>
@@ -535,33 +510,6 @@ export default function TrackingPage() {
                           )}
                         </div>
 
-                        {paymentIntent.supportsManualUtr && sessionQuery.data?.restaurant?.autoConfirmPayments && (
-                          <div style={{ marginTop: 14, padding: 12, background: 'var(--paper)', borderRadius: 10, border: '1px solid var(--line)' }}>
-                            <label htmlFor="upi-ref" style={{ fontSize: 12, fontWeight: 700, display: 'block', marginBottom: 4, color: 'var(--ink)' }}>
-                              {t('enterUtrPrompt', lang)}
-                            </label>
-                            <div style={{ display: 'flex', gap: 6 }}>
-                              <input
-                                id="upi-ref"
-                                className="input"
-                                placeholder="e.g. 423456789012"
-                                value={upiRef}
-                                onChange={(e) => setUpiRef(e.target.value.replace(/[^0-9a-zA-Z]/g, ''))}
-                                maxLength={30}
-                                style={{ fontSize: 13, flex: 1 }}
-                              />
-                              <button
-                                type="button"
-                                className="btn"
-                                style={{ background: 'var(--green, #315b43)', color: '#ffffff', fontWeight: 750, fontSize: 13, whiteSpace: 'nowrap' }}
-                                onClick={handleAutoConfirmPayment}
-                                disabled={upiConfirming || upiRef.trim().length < 6}
-                              >
-                                {upiConfirming ? t('confirming', lang) : t('confirmUpiPayment', lang)}
-                              </button>
-                            </div>
-                          </div>
-                        )}
                       </>
                     );
                   })()
@@ -592,13 +540,9 @@ export default function TrackingPage() {
                 </div>
 
                 <div style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
-                  {(['CASH', 'CARD', 'UPI'] as const).map((method) => {
+                  {(['CASH', 'CARD', ...(sessionQuery.data?.restaurant?.upiPaymentsEnabled ? ['UPI' as const] : [])] as const).map((method) => {
                     const isSelected = selectedPayMethod === method;
-                    const upiAvailable = Boolean(
-                      sessionQuery.data?.restaurant?.upiId ||
-                      (sessionQuery.data?.restaurant?.paymentGateway && sessionQuery.data.restaurant.paymentGateway !== 'direct_upi')
-                    );
-                    const disabled = method === 'UPI' && !upiAvailable;
+                    const disabled = false;
                     const icon = method === 'CASH' ? '💵' : method === 'CARD' ? '💳' : '📱';
                     const title = method === 'CASH' ? t('payCash', lang) : method === 'CARD' ? t('payCard', lang) : t('payUpi', lang);
                     const hint = method === 'CASH' ? t('payCashHint', lang) : method === 'CARD' ? t('payCardHint', lang) : t('payUpiHint', lang);
@@ -643,7 +587,7 @@ export default function TrackingPage() {
                     type="button"
                     className="btn full"
                     disabled={billRequesting}
-                    onClick={() => void handleRequestCashOrCardBill(selectedPayMethod)}
+                    onClick={() => void handleRequestBill(selectedPayMethod)}
                     style={{
                       background: 'var(--green, #315b43)',
                       color: '#ffffff',
@@ -675,8 +619,8 @@ export default function TrackingPage() {
                     <strong style={{ fontSize: 14, display: 'block', color: 'var(--ink)' }}>
                       {t('total', lang)} · {money(order.totalPaise)}
                     </strong>
-                    <span className="muted" style={{ fontSize: 11 }}>
-                      Cash, Card, or UPI
+                  <span className="muted" style={{ fontSize: 11 }}>
+                    {sessionQuery.data?.restaurant?.upiPaymentsEnabled ? 'Cash, Card, or verified UPI' : 'A waiter will bring your bill'}
                     </span>
                   </div>
                   <span className="pill gray" style={{ fontSize: 10, fontWeight: 700 }}>
@@ -699,18 +643,14 @@ export default function TrackingPage() {
                     gap: 8,
                     boxShadow: '0 4px 12px rgba(49, 91, 67, 0.2)'
                   }}
-                  onClick={() => setBillSheetOpen(true)}
+                  disabled={billRequesting}
+                  onClick={() => sessionQuery.data?.restaurant?.upiPaymentsEnabled ? setBillSheetOpen(true) : void handleRequestBill(null)}
                 >
-                  <span>🧾 {t('askForBill', lang)}</span>
+                  <span>{billRequesting ? t('sendingBillRequest', lang) : `🧾 ${t('askForBill', lang)}`}</span>
                 </button>
               </div>
             )}
-
-            {autoConfirmError && (
-              <div className="form-error" style={{ marginTop: 10, fontSize: 12 }}>
-                {autoConfirmError}
-              </div>
-            )}
+            {billError && <div className="form-error" style={{ marginTop: 10, fontSize: 12 }}>{billError}</div>}
           </div>
         ) : null}
       </section>
