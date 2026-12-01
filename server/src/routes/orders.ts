@@ -9,7 +9,7 @@ import { MenuItem } from '../models/MenuItem.js';
 import { Order, orderStatuses, type OrderDoc, type OrderStatus } from '../models/Order.js';
 import { Restaurant, type RestaurantDoc } from '../models/Restaurant.js';
 import { TableCart } from '../models/TableCart.js';
-import { resolvePaymentAdapter } from '../services/paymentAdapters.js';
+import { PaytmAdapter, resolvePaymentAdapter } from '../services/paymentAdapters.js';
 import { AppError } from '../utils/errors.js';
 import { calculateSubtotal, nextOrderStatus, resolveMenuItemLinePricing } from '../utils/orderRules.js';
 import { objectIdSchema } from '../utils/validation.js';
@@ -81,6 +81,7 @@ function serializeOrder(order: OrderDoc, tableInfo: { label: string; needsCleari
     finalPaidPaise: order.finalPaidPaise ?? (order.paymentStatus === 'PAID' ? order.totalPaise : 0),
     settledAt: order.settledAt ?? null,
     autoConfirmed: Boolean(order.autoConfirmed),
+    paymentCheckAvailable: Boolean(order.gatewayOrderId),
     transactionReference: order.transactionReference || '',
     notes: order.notes,
     rejectionReason: order.rejectionReason,
@@ -239,11 +240,11 @@ customerOrders.post('/:id/payment-intent', async (req, res) => {
   const restaurant = await Restaurant.findById(req.customer!.restaurantId) as unknown as RestaurantDoc | null;
   if (!restaurant) throw new AppError(404, 'RESTAURANT_NOT_FOUND', 'Restaurant not found.');
 
-  if (!restaurant.upiPaymentsEnabled || !['razorpay', 'cashfree'].includes(restaurant.paymentGateway || '')) {
+  if (!restaurant.upiPaymentsEnabled || !['razorpay', 'cashfree', 'paytm'].includes(restaurant.paymentGateway || '')) {
     throw new AppError(403, 'UPI_PAYMENTS_DISABLED', 'Online UPI payment is not enabled for this restaurant. Please ask the waiter for your bill.');
   }
 
-  const adapter = resolvePaymentAdapter(restaurant);
+  const adapter = restaurant.paymentGateway === 'paytm' ? new PaytmAdapter() : resolvePaymentAdapter(restaurant);
   const paymentIntent = await adapter.createPaymentIntent(order, restaurant);
 
   if (paymentIntent.gatewayOrderId && order.gatewayOrderId !== paymentIntent.gatewayOrderId) {
@@ -253,7 +254,46 @@ customerOrders.post('/:id/payment-intent', async (req, res) => {
   res.json({ paymentIntent });
 });
 
-customerOrders.post('/:id/auto-confirm', async (req, res) => {
+customerOrders.get('/:id/payment-status', async (req, res) => {
+  if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid order identifier.');
+  const order = await Order.findOne({
+    _id: req.params.id,
+    tableId: req.customer!.tableId,
+    restaurantId: req.customer!.restaurantId
+  }) as unknown as OrderDoc | null;
+  if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found.');
+  if (order.paymentStatus === 'PAID') return res.json({ status: 'TXN_SUCCESS', paymentStatus: 'PAID' });
+
+  const restaurant = await Restaurant.findById(req.customer!.restaurantId) as unknown as RestaurantDoc | null;
+  if (!restaurant?.upiPaymentsEnabled || restaurant.paymentGateway !== 'paytm' || !order.gatewayOrderId) {
+    return res.json({ status: 'PENDING', paymentStatus: order.paymentStatus });
+  }
+  const status = await new PaytmAdapter().getTransactionStatus(order.gatewayOrderId, restaurant);
+  if (status.mid !== restaurant.gatewayKeyId || status.orderId !== order.gatewayOrderId) {
+    throw new AppError(502, 'GATEWAY_STATUS_MISMATCH', 'Paytm returned a payment status that does not match this order.');
+  }
+  const amountPaise = typeof status.txnAmount === 'string' && /^\d+(\.\d{1,2})?$/.test(status.txnAmount)
+    ? Math.round(Number(status.txnAmount) * 100)
+    : -1;
+  if (status.resultInfo?.resultStatus === 'TXN_SUCCESS') {
+    if (status.paymentMode !== 'UPI' || amountPaise !== order.totalPaise || !status.txnId) {
+      throw new AppError(502, 'GATEWAY_PAYMENT_MISMATCH', 'Paytm payment details do not match this order. Contact restaurant staff.');
+    }
+    await settleOrderRecord({
+      orderId: order._id,
+      restaurantId: order.restaurantId,
+      paymentMethod: 'UPI',
+      autoConfirmed: true,
+      transactionReference: status.bankTxnId || status.rrnCode || status.txnId,
+      gatewayOrderId: order.gatewayOrderId,
+      gatewayPaymentId: status.txnId
+    });
+    return res.json({ status: 'TXN_SUCCESS', paymentStatus: 'PAID' });
+  }
+  res.json({ status: status.resultInfo?.resultStatus || 'PENDING', paymentStatus: order.paymentStatus });
+});
+
+customerOrders.post('/:id/auto-confirm', async (_req, _res) => {
   throw new AppError(410, 'CUSTOMER_CONFIRMATION_REMOVED', 'Customer payment confirmation is not accepted. Payment must be verified by the payment provider or restaurant staff.');
 });
 

@@ -1,11 +1,19 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import PaytmChecksum from 'paytmchecksum';
+import { Order } from '../models/Order.js';
 import {
   CashfreeAdapter,
   DirectBankAcquirerAdapter,
+  PaytmAdapter,
   RazorpayAdapter,
   resolvePaymentAdapter
 } from './paymentAdapters.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('paymentAdapters (Strategy + Adapter pattern)', () => {
   it('resolves the expected adapter strategy from restaurant.paymentGateway', () => {
@@ -42,6 +50,62 @@ describe('paymentAdapters (Strategy + Adapter pattern)', () => {
     expect(intent.upiUri).toContain('am=450.00');
     expect(intent.supportsAutoWebhook).toBe(true);
     expect(intent.supportsManualUtr).toBe(false);
+  });
+
+  it('starts a UPI-only Paytm checkout and verifies its server-side payment status', async () => {
+    const merchantKey = '1234567890123456';
+    const order = {
+      _id: '507f1f77bcf86cd799439011', restaurantId: '507f1f77bcf86cd799439012',
+      orderNumber: 'PQR-261201-ABC1', totalPaise: 45000, customerId: '507f1f77bcf86cd799439013'
+    } as unknown as import('../models/Order.js').OrderDoc;
+    const restaurant = {
+      name: 'Mesa Test Cafe', paymentGateway: 'paytm', gatewayEnvironment: 'sandbox',
+      gatewayWebsiteName: 'WEBSTAGING', gatewayKeyId: 'TESTMID123', gatewayKeySecret: merchantKey
+    } as unknown as import('../models/Restaurant.js').RestaurantDoc;
+    const initiationBody = { txnToken: 'test-transaction-token', resultInfo: { resultStatus: 'S' } };
+    const statusBody = {
+      mid: 'TESTMID123', orderId: '', paymentMode: 'UPI', txnAmount: '450.00', txnId: 'txn-123',
+      bankTxnId: 'bank-456', resultInfo: { resultStatus: 'TXN_SUCCESS', resultCode: '01' }
+    };
+    const updateSpy = vi.spyOn(Order, 'updateOne').mockResolvedValue({ matchedCount: 1 } as never);
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('initiateTransaction')) {
+        const sent = JSON.parse(String(init?.body)) as { body: Record<string, unknown> };
+        expect(sent.body.enablePaymentMode).toEqual([{ mode: 'UPI' }]);
+        expect((sent.body.txnAmount as { value: string }).value).toBe('450.00');
+        expect(url).toContain('securestage.paytmpayments.com');
+        return Response.json({ body: initiationBody, head: { signature: await PaytmChecksum.generateSignature(JSON.stringify(initiationBody), merchantKey) } });
+      }
+      const sent = JSON.parse(String(init?.body)) as { body: { orderId: string } };
+      statusBody.orderId = sent.body.orderId;
+      const verifiedBody = { ...statusBody };
+      return Response.json({ body: verifiedBody, head: { signature: await PaytmChecksum.generateSignature(JSON.stringify(verifiedBody), merchantKey) } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapter = new PaytmAdapter();
+    const intent = await adapter.createPaymentIntent(order, restaurant);
+    expect(intent.mode).toBe('paytm_checkout');
+    expect(intent.paytmTxnToken).toBe('test-transaction-token');
+    expect(intent.paytmHost).toBe('https://securestage.paytmpayments.com');
+    expect(intent.gatewayOrderId).toMatch(/^PQR261201ABC1[A-F0-9]{20}$/);
+    expect(updateSpy).toHaveBeenCalledOnce();
+
+    const status = await adapter.getTransactionStatus(intent.gatewayOrderId!, restaurant);
+    expect(status.resultInfo?.resultStatus).toBe('TXN_SUCCESS');
+    expect(status.paymentMode).toBe('UPI');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('verifies the Paytm callback checksum and rejects a modified callback', async () => {
+    const merchantKey = '1234567890123456';
+    const adapter = new PaytmAdapter();
+    const restaurant = { gatewayKeyId: 'MID123', gatewayKeySecret: merchantKey } as unknown as import('../models/Restaurant.js').RestaurantDoc;
+    const fields = { MID: 'MID123', ORDERID: 'PQRORDER123', STATUS: 'TXN_SUCCESS' };
+    const signature = await PaytmChecksum.generateSignature(fields, merchantKey);
+    expect(await adapter.verifyCallback({ ...fields, CHECKSUMHASH: signature }, restaurant)).toBe(true);
+    expect(await adapter.verifyCallback({ ...fields, STATUS: 'TXN_FAILURE', CHECKSUMHASH: signature }, restaurant)).toBe(false);
   });
 
   it('verifies Razorpay HMAC signature and parses order.paid payload', () => {

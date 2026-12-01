@@ -23,7 +23,9 @@ interface SettingsForm {
   requireCustomerOtp: boolean;
   googleReviewUrl: string;
   upiPaymentsEnabled: boolean;
-  paymentGateway: 'direct_upi' | 'razorpay' | 'cashfree' | 'custom';
+  paymentGateway: 'direct_upi' | 'razorpay' | 'cashfree' | 'paytm' | 'custom';
+  gatewayEnvironment: 'sandbox' | 'production';
+  gatewayWebsiteName: string;
   gatewayKeyId: string;
   gatewayKeySecret: string;
   webhookSecret: string;
@@ -63,6 +65,8 @@ export default function SettingsPage() {
     googleReviewUrl: overrides.googleReviewUrl ?? restaurant?.googleReviewUrl ?? '',
     upiPaymentsEnabled: overrides.upiPaymentsEnabled ?? restaurant?.upiPaymentsEnabled ?? false,
     paymentGateway: overrides.paymentGateway ?? restaurant?.paymentGateway ?? 'direct_upi',
+    gatewayEnvironment: overrides.gatewayEnvironment ?? restaurant?.gatewayEnvironment ?? 'sandbox',
+    gatewayWebsiteName: overrides.gatewayWebsiteName ?? restaurant?.gatewayWebsiteName ?? 'WEBSTAGING',
     gatewayKeyId: overrides.gatewayKeyId ?? restaurant?.gatewayKeyId ?? '',
     gatewayKeySecret: overrides.gatewayKeySecret ?? '',
     webhookSecret: overrides.webhookSecret ?? '',
@@ -140,6 +144,8 @@ export default function SettingsPage() {
         googleReviewUrl: response.restaurant.googleReviewUrl ?? '',
         upiPaymentsEnabled: response.restaurant.upiPaymentsEnabled ?? false,
         paymentGateway: response.restaurant.paymentGateway ?? 'direct_upi',
+        gatewayEnvironment: response.restaurant.gatewayEnvironment ?? 'sandbox',
+        gatewayWebsiteName: response.restaurant.gatewayWebsiteName ?? 'WEBSTAGING',
         gatewayKeyId: response.restaurant.gatewayKeyId ?? '',
         gatewayKeySecret: '',
         webhookSecret: '',
@@ -492,7 +498,7 @@ export default function SettingsPage() {
             Online UPI payments
           </strong>
           <p className="muted" style={{ margin: '4px 0 14px', fontSize: 13 }}>
-            Enable UPI only after configuring a supported payment provider and its signed webhook. When disabled, customers can ask the waiter for their bill.
+            Enable UPI only after adding a supported provider account. When disabled, customers can ask the waiter for their bill.
           </p>
         </div>
         <div style={{ padding: 12, background: 'var(--paper)', borderRadius: 10, border: '1px solid var(--line)', marginBottom: 14 }}>
@@ -507,7 +513,7 @@ export default function SettingsPage() {
             <div>
               <strong style={{ fontSize: 13, color: 'var(--green)', display: 'block' }}>Enable provider-verified UPI checkout</strong>
               <span className="muted" style={{ fontSize: 12 }}>
-                Customers cannot confirm their own payment. Bills are marked paid only after a valid provider webhook or staff settlement.
+                Customers cannot confirm their own payment. Mesa checks payment with the provider before marking the bill paid.
               </span>
             </div>
           </label>
@@ -528,21 +534,43 @@ export default function SettingsPage() {
               <option value="direct_upi">No provider verification (waiter handles bill)</option>
               <option value="razorpay">Razorpay UPI Webhook</option>
               <option value="cashfree">Cashfree UPI Webhook</option>
+              <option value="paytm">Paytm UPI Checkout</option>
               <option value="custom">Custom bank integration (not currently supported)</option>
             </select>
           </div>
 
           <div className="field">
-            <label htmlFor="gateway-key-id" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Provider API key ID</label>
-            <input id="gateway-key-id" className="input" disabled={!canEdit} autoComplete="off" placeholder="Provider key ID" value={form.gatewayKeyId} onChange={(e) => setOverrides((current) => ({ ...current, gatewayKeyId: e.target.value.trim() }))} />
+            <label htmlFor="gateway-key-id" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>{form.paymentGateway === 'paytm' ? 'Paytm Merchant ID (MID)' : 'Provider API key ID'}</label>
+            <input id="gateway-key-id" className="input" disabled={!canEdit} autoComplete="off" placeholder={form.paymentGateway === 'paytm' ? 'Paytm MID' : 'Provider key ID'} value={form.gatewayKeyId} onChange={(e) => setOverrides((current) => ({ ...current, gatewayKeyId: e.target.value.trim() }))} />
           </div>
 
           <div className="field">
-            <label htmlFor="gateway-key-secret" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Provider API secret</label>
-            <input id="gateway-key-secret" className="input" type="password" disabled={!canEdit} autoComplete="new-password" placeholder={restaurant?.paymentCredentialsConfigured ? 'Saved; enter only to replace' : 'Provider secret'} value={form.gatewayKeySecret} onChange={(e) => setOverrides((current) => ({ ...current, gatewayKeySecret: e.target.value }))} />
+            <label htmlFor="gateway-key-secret" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>{form.paymentGateway === 'paytm' ? 'Paytm Merchant Key' : 'Provider API secret'}</label>
+            <input id="gateway-key-secret" className="input" type="password" disabled={!canEdit} autoComplete="new-password" placeholder={restaurant?.paymentCredentialsConfigured ? 'Saved; enter only to replace' : form.paymentGateway === 'paytm' ? 'Paytm Merchant Key' : 'Provider secret'} value={form.gatewayKeySecret} onChange={(e) => setOverrides((current) => ({ ...current, gatewayKeySecret: e.target.value }))} />
           </div>
 
-          <div className="field">
+          {form.paymentGateway === 'paytm' && <>
+            <div className="field">
+              <label htmlFor="paytm-environment" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Paytm environment</label>
+              <select id="paytm-environment" className="select" disabled={!canEdit} value={form.gatewayEnvironment} onChange={(e) => {
+                const gatewayEnvironment = e.target.value as SettingsForm['gatewayEnvironment'];
+                setOverrides((current) => ({
+                  ...current,
+                  gatewayEnvironment,
+                  ...(gatewayEnvironment === 'sandbox' ? { gatewayWebsiteName: 'WEBSTAGING' } : current.gatewayWebsiteName === 'WEBSTAGING' ? { gatewayWebsiteName: '' } : {})
+                }));
+              }}>
+                <option value="sandbox">Sandbox (test)</option>
+                <option value="production">Production (real payments)</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="paytm-website-name" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Paytm website name</label>
+              <input id="paytm-website-name" className="input" disabled={!canEdit} autoComplete="off" placeholder={form.gatewayEnvironment === 'sandbox' ? 'WEBSTAGING' : 'Value shown in Paytm dashboard'} value={form.gatewayWebsiteName} onChange={(e) => setOverrides((current) => ({ ...current, gatewayWebsiteName: e.target.value.trim() }))} />
+            </div>
+          </>}
+
+          {form.paymentGateway !== 'paytm' && <div className="field">
             <label htmlFor="webhook-secret" style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>
               Webhook signing secret <span className="muted">(required)</span>
             </label>
@@ -556,18 +584,18 @@ export default function SettingsPage() {
               value={form.webhookSecret}
               onChange={(e) => setOverrides((current) => ({ ...current, webhookSecret: e.target.value.trim() }))}
             />
-          </div>
+          </div>}
         </div>
 
         <div style={{ marginTop: 10, padding: '8px 12px', background: 'var(--soft-green)', borderRadius: 8, fontSize: 11, color: 'var(--green)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, border: '1px solid var(--line)' }}>
-          <span>Provider webhook endpoint: <code>{typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/payment` : '/api/webhooks/payment'}</code></span>
+          <span>Provider callback URL: <code>{restaurant?.paymentCallbackUrl || (typeof window !== 'undefined' ? `${window.location.origin}${form.paymentGateway === 'paytm' ? '/api/webhooks/paytm' : '/api/webhooks/payment'}` : form.paymentGateway === 'paytm' ? '/api/webhooks/paytm' : '/api/webhooks/payment')}</code></span>
           <button
             type="button"
             className="btn ghost small"
             style={{ fontSize: 10, padding: '2px 6px' }}
             onClick={() => {
               if (typeof window !== 'undefined') {
-                void navigator.clipboard.writeText(`${window.location.origin}/api/webhooks/payment`);
+                void navigator.clipboard.writeText(restaurant?.paymentCallbackUrl || `${window.location.origin}${form.paymentGateway === 'paytm' ? '/api/webhooks/paytm' : '/api/webhooks/payment'}`);
               }
             }}
           >

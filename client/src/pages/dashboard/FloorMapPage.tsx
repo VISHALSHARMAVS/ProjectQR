@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { EmptyState, ErrorPanel, Loading, Modal, StatusPill } from '../../components/ui';
 import { ManualOrderModal } from '../../components/ManualOrderModal';
 import { useOrderSocket } from '../../hooks/useOrderSocket';
+import { useStaff } from '../../hooks/useStaff';
 import { api } from '../../lib/api';
 import { playComplaintAlertChime, playKitchenChime, playPaymentSuccessChime, playWaiterCallAlert } from '../../lib/audio';
 import { elapsedSince, formatTableLabel, money } from '../../lib/format';
@@ -74,6 +75,8 @@ const statusConfig: Record<TableLiveState, { label: string; bg: string; border: 
 
 export default function FloorMapPage() {
   const queryClient = useQueryClient();
+  const staff = useStaff();
+  const canManageTables = ['owner', 'manager', 'staff'].includes(staff.data?.user.role || '');
   const [selectedTable, setSelectedTable] = useState<LiveTableInfo | null>(null);
   const [now] = useState(() => Date.now());
   const [punchOrderTableId, setPunchOrderTableId] = useState<string | null>(null);
@@ -189,9 +192,11 @@ export default function FloorMapPage() {
           >
             ➕ Punch New Order
           </button>
-          <Link className="btn secondary small" to="/dashboard/tables">
-            ➕ Add Table & QR
-          </Link>
+          {canManageTables && (
+            <Link className="btn secondary small" to="/dashboard/tables">
+              Add Table &amp; QR
+            </Link>
+          )}
           <button className="btn secondary small" onClick={() => void query.refetch()}>
             ↻ Refresh
           </button>

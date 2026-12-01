@@ -7,6 +7,7 @@ import { createIdempotencyKey } from '../../lib/idempotency';
 import { EmptyState, Loading } from '../../components/ui';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { useOrderSocket } from '../../hooks/useOrderSocket';
+import { localizeText, t, useGuestLang } from '../../lib/i18n';
 import { getBrandStyle } from '../../lib/theme';
 import type { MenuItem, OrderStatus, RestaurantInfo, TableCartLine } from '../../types';
 
@@ -78,6 +79,7 @@ export default function CheckoutPage() {
   const [message, setMessage] = useState('');
   const [idempotencyKey] = useState(createIdempotencyKey);
   const session = useQuery({ queryKey: ['customer-session', token], queryFn: () => api.get<CustomerSession>(`/customer/session?token=${encodeURIComponent(token)}`), retry: false });
+  const [lang] = useGuestLang(session.data?.restaurant?.defaultLanguage);
   const menu = useQuery({ queryKey: ['customer-menu', token], queryFn: () => api.get<MenuResponse>(`/customer/menu?token=${encodeURIComponent(token)}`), enabled: Boolean(session.data), retry: false });
   const tableCartQuery = useQuery({
     queryKey: ['table-cart', token],
@@ -214,8 +216,8 @@ export default function CheckoutPage() {
         <ThemeToggle variant="compact" />
       </header>
       <div style={{ paddingTop: 16 }}>
-        <span className="eyebrow">Table order</span>
-        <h1 className="heading-4" style={{ margin: '4px 0 16px' }}>Review table order</h1>
+        <span className="eyebrow">{t('yourOrder', lang)}</span>
+        <h1 className="heading-4" style={{ margin: '4px 0 16px' }}>{t('yourOrder', lang)}</h1>
       </div>
 
       <section className="customer-card surface">
@@ -228,7 +230,7 @@ export default function CheckoutPage() {
           <article className="cart-line" key={line.menuItemId}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>{line.name}</h3>
+                <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>{localizeText(line.name, current.get(line.menuItemId)?.translations, lang, 'name')}</h3>
                 {line.selectedVariant && (
                   <span className="pill" style={{ fontSize: 11, background: 'var(--soft-green)', color: 'var(--green-dark)', fontWeight: 650 }}>
                     {line.selectedVariant.name}
@@ -410,7 +412,7 @@ export default function CheckoutPage() {
         onClick={() => { setMessage(''); mutation.mutate(); }}
       >
         {mutation.isPending && <span className="btn-spinner" aria-hidden="true" />}
-        {mutation.isPending ? 'Sending order to kitchen…' : `Place Table Order · ${money(subtotal)} →`}
+        {mutation.isPending ? t('placingOrder', lang) : `${t('placeOrder', lang)} · ${money(subtotal)} →`}
       </button>
       <div style={{ textAlign: 'center', marginTop: 12 }}>
         <Link
@@ -418,7 +420,7 @@ export default function CheckoutPage() {
           className="muted"
           style={{ fontSize: 13, textDecoration: 'underline' }}
         >
-          + Add more items from menu
+          {t('backToMenu', lang)}
         </Link>
       </div>
     </div>

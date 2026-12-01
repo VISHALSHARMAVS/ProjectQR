@@ -1,0 +1,325 @@
+const $ = (id) => document.getElementById(id);
+let page = 0;
+let total = 0;
+let pageSize = 25;
+let searchTimer;
+let restaurantRequest = 0;
+let selectedRestaurant = null;
+
+function message(text, error = false) {
+  const node = $('notice');
+  node.textContent = text;
+  node.className = `notice ${error ? 'error' : 'success'}`;
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(`/api/admin${path}`, {
+    ...options,
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+  });
+  if (response.status === 401) { showLogin(); throw new Error('Your admin session ended. Sign in again.'); }
+  if (response.status === 204) return null;
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`${path}: ${payload.error || `request failed (HTTP ${response.status})`}`);
+  return payload;
+}
+
+function showLogin() {
+  $('dashboard').classList.add('hidden');
+  $('logout').classList.add('hidden');
+  $('login-panel').classList.remove('hidden');
+}
+
+function showDashboard() {
+  $('login-panel').classList.add('hidden');
+  $('dashboard').classList.remove('hidden');
+  $('logout').classList.remove('hidden');
+  void refreshAll();
+}
+
+function el(tag, text, className = '') {
+  const node = document.createElement(tag);
+  node.textContent = text ?? '';
+  if (className) node.className = className;
+  return node;
+}
+
+function option(select, value, label) {
+  const node = document.createElement('option');
+  node.value = value;
+  node.textContent = label;
+  select.append(node);
+}
+
+function dateInput(labelText, value, name, help) {
+  const label = document.createElement('label');
+  label.append(el('span', labelText));
+  label.append(el('small', help, 'field-help'));
+  const input = document.createElement('input');
+  input.type = 'date'; input.value = value ? new Date(value).toISOString().slice(0, 10) : '';
+  input.setAttribute('aria-label', `${labelText} for ${name}`);
+  label.append(input);
+  return { label, input };
+}
+
+function dateAtUtc(value, endOfDay = false) {
+  return value ? new Date(`${value}T${endOfDay ? '23:59:59' : '00:00:00'}.000Z`).toISOString() : null;
+}
+
+function displayDate(value) {
+  return value ? new Date(value).toLocaleDateString() : 'Not set';
+}
+
+async function refreshOverview() {
+  const data = await api('/overview');
+  const root = $('overview');
+  root.replaceChildren();
+  const cards = [
+    ['Restaurants', data.totalRestaurants],
+    ['Accepting orders', data.activeRestaurants],
+    ['Paused', data.pausedRestaurants],
+    ['On trial', data.trials],
+    ['Marked active', data.activeSubscriptions],
+    ['Marked past due', data.pastDue]
+  ];
+  for (const [label, count] of cards) {
+    const card = document.createElement('article');
+    card.className = 'metric';
+    card.append(el('span', String(count)), el('small', label));
+    root.append(card);
+  }
+}
+
+async function refreshPricing() {
+  const { pricing } = await api('/pricing');
+  $('standard-price').value = String(pricing.pricePaise / 100);
+  $('founding-price').value = String((pricing.foundingPricePaise ?? 69900) / 100);
+  $('founding-limit').value = String(pricing.foundingLimit ?? 5);
+  $('trial-days').value = String(pricing.trialDays ?? 14);
+  const hasOffer = pricing.foundingPricePaise !== null && pricing.foundingLimit > 0;
+  $('current-offer').textContent = hasOffer
+    ? `Current offer: ₹${(pricing.foundingPricePaise / 100).toFixed(0)}/month for the first ${pricing.foundingLimit} signups. ${pricing.foundingSlotsClaimed} have claimed it. Then ₹${(pricing.pricePaise / 100).toFixed(0)}/month. New signups get ${pricing.trialDays} free trial days.`
+    : `Current price: ₹${(pricing.pricePaise / 100).toFixed(0)}/month. No founding offer is active. New signups get ${pricing.trialDays} free trial days.`;
+  $('pricing-form').querySelector('[type="submit"]').disabled = false;
+}
+
+function subscriptionEditor(restaurant) {
+  const current = restaurant.subscription;
+  const details = document.createElement('details');
+  details.className = 'subscription-editor';
+  details.append(el('summary', 'Edit subscription record'));
+  const form = document.createElement('div');
+  form.className = 'editor-fields';
+
+  const statusLabel = document.createElement('label');
+  statusLabel.append(el('span', 'Saved subscription status'));
+  const status = document.createElement('select');
+  status.setAttribute('aria-label', `Saved subscription status for ${restaurant.name}`);
+  [
+    ['TRIAL', 'On free trial'], ['ACTIVE', 'Marked active'], ['PAST_DUE', 'Marked past due'],
+    ['CANCELED', 'Canceled'], ['SUSPENDED', 'Suspended'], ['LEGACY', 'Legacy']
+  ].forEach(([value, label]) => option(status, value, label));
+  status.value = current?.status || 'TRIAL';
+  statusLabel.append(status);
+
+  const trial = dateInput('Trial ends on', current?.trialEndsAt, restaurant.name, 'Last day of the free trial.');
+  const periodStart = dateInput('Billing period starts', current?.currentPeriodStart, restaurant.name, 'Start of the paid period, if applicable.');
+  const periodEnd = dateInput('Billing period ends', current?.currentPeriodEnd, restaurant.name, 'Last day covered by the paid period, if applicable.');
+  const note = el('small', 'These fields save subscription notes and dates. They do not charge a card, verify payment, or pause restaurant access.');
+  note.className = 'field-help wide';
+  const reasonLabel = document.createElement('label');
+  reasonLabel.className = 'wide';
+  reasonLabel.append(el('span', 'Why are you changing this record?'));
+  const reason = document.createElement('input');
+  reason.required = true; reason.minLength = 4; reason.maxLength = 500;
+  reason.placeholder = 'Example: confirmed payment by bank transfer';
+  reasonLabel.append(reason);
+
+  const actions = document.createElement('div');
+  actions.className = 'row wide';
+  const save = el('button', 'Save subscription record', 'button small');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      if (reason.value.trim().length < 4) throw new Error('Add a short reason before saving.');
+      await api(`/restaurants/${encodeURIComponent(restaurant.id)}/subscription`, { method: 'PATCH', body: JSON.stringify({
+        status: status.value,
+        trialEndsAt: dateAtUtc(trial.input.value, true),
+        currentPeriodStart: dateAtUtc(periodStart.input.value),
+        currentPeriodEnd: dateAtUtc(periodEnd.input.value, true),
+        reason: reason.value.trim(), adminNote: reason.value.trim()
+      }) });
+      message(`Saved the subscription record for ${restaurant.name}.`);
+      await Promise.all([refreshRestaurants(), refreshOverview(), refreshAudit()]);
+    } catch (error) { message(error.message, true); }
+    finally { save.disabled = false; }
+  });
+  actions.append(save);
+  form.append(statusLabel, trial.label, periodStart.label, periodEnd.label, note, reasonLabel, actions);
+  details.append(form);
+
+  const pause = el('button', restaurant.active ? 'Pause restaurant' : 'Reactivate restaurant', `button small ${restaurant.active ? 'danger' : ''}`);
+  pause.type = 'button'; pause.classList.add('access-action');
+  pause.addEventListener('click', () => openAccessDialog(restaurant));
+  details.append(pause);
+  return details;
+}
+
+function renderRestaurants(data) {
+  const body = $('restaurants');
+  body.replaceChildren();
+  total = data.total;
+  pageSize = data.pageSize || 25;
+  $('page-label').textContent = total ? `Showing ${page * pageSize + 1}–${Math.min((page + 1) * pageSize, total)} of ${total}` : 'No restaurants found';
+  for (const restaurant of data.restaurants) {
+    const row = document.createElement('tr');
+    const title = document.createElement('td');
+    title.append(el('strong', restaurant.name), el('small', restaurant.slug));
+    title.append(el('span', restaurant.active ? 'Accepting orders' : 'Paused', `state ${restaurant.active ? 'active' : 'paused'}`));
+    row.append(title);
+    const owner = document.createElement('td');
+    owner.append(el('span', restaurant.owner?.name || 'Owner unavailable'), el('small', restaurant.owner?.email || ''));
+    row.append(owner);
+    row.append(el('td', new Date(restaurant.createdAt).toLocaleDateString()));
+
+    const sub = restaurant.subscription;
+    const saved = document.createElement('td');
+    if (sub) {
+      saved.append(el('strong', sub.status === 'TRIAL' ? 'On free trial' : sub.status.replaceAll('_', ' ')));
+      saved.append(el('small', `${sub.priceTier === 'FOUNDING' ? 'Founding price' : 'Saved price'}: ₹${((sub.pricePaise || 0) / 100).toFixed(0)}/month`));
+      if (sub.status === 'TRIAL') saved.append(el('small', `Trial ends: ${displayDate(sub.trialEndsAt)}`));
+    } else {
+      saved.append(el('strong', 'No subscription record'), el('small', 'Save one below to add it.'));
+    }
+    row.append(saved);
+    const manage = document.createElement('td');
+    manage.append(subscriptionEditor(restaurant));
+    row.append(manage);
+    body.append(row);
+  }
+  if (!data.restaurants.length) {
+    const row = document.createElement('tr');
+    const cell = el('td', 'No restaurants match these filters.'); cell.colSpan = 5;
+    row.append(cell); body.append(row);
+  }
+  $('previous').disabled = page === 0;
+  $('next').disabled = (page + 1) * pageSize >= total;
+}
+
+function openAccessDialog(restaurant) {
+  selectedRestaurant = restaurant;
+  const pausing = restaurant.active;
+  $('access-title').textContent = pausing ? `Pause ${restaurant.name}?` : `Reactivate ${restaurant.name}?`;
+  $('access-description').textContent = pausing
+    ? 'Staff will not be able to sign in and new QR orders will stop. Restaurant and order data will stay saved.'
+    : 'Staff can sign in again and active QR tables can accept new orders.';
+  $('access-confirm').textContent = pausing ? 'Pause restaurant' : 'Reactivate restaurant';
+  $('access-reason').value = '';
+  $('access-dialog').showModal();
+  $('access-reason').focus();
+}
+
+async function refreshRestaurants() {
+  const requestId = ++restaurantRequest;
+  $('restaurant-loading').classList.remove('hidden');
+  try {
+    const params = new URLSearchParams({ page: String(page), q: $('search').value.trim(), state: $('access-filter').value });
+    if ($('subscription-filter').value) params.set('subscriptionStatus', $('subscription-filter').value);
+    const data = await api(`/restaurants?${params}`);
+    if (requestId === restaurantRequest) renderRestaurants(data);
+  } finally {
+    if (requestId === restaurantRequest) $('restaurant-loading').classList.add('hidden');
+  }
+}
+
+async function refreshAudit() {
+  const audit = await api('/audit');
+  const body = $('audit'); body.replaceChildren();
+  for (const event of audit.events) {
+    const row = document.createElement('tr');
+    row.append(el('td', new Date(event.createdAt).toLocaleString()), el('td', event.action), el('td', `${event.targetType}: ${event.targetId}`), el('td', event.reason));
+    const detailsCell = document.createElement('td');
+    const details = document.createElement('details');
+    const values = document.createElement('pre');
+    values.textContent = JSON.stringify({ before: event.before ?? null, after: event.after ?? null }, null, 2);
+    details.append(el('summary', 'View values'), values); detailsCell.append(details); row.append(detailsCell);
+    body.append(row);
+  }
+  if (!audit.events.length) {
+    const row = document.createElement('tr');
+    const cell = el('td', 'No admin changes recorded yet.'); cell.colSpan = 5;
+    row.append(cell); body.append(row);
+  }
+}
+
+async function refreshAll() {
+  try {
+    const status = await api('/status');
+    if (status.version !== 2) throw new Error('Admin page and server versions do not match.');
+    await Promise.all([refreshOverview(), refreshPricing(), refreshRestaurants(), refreshAudit()]);
+  } catch (error) {
+    const text = error.message.includes('/status:') || error.message.includes('versions do not match')
+      ? 'The admin server is outdated or still running old code. Stop it with Ctrl+C, run npm run admin:local -w server again, then refresh this page.'
+      : `Could not load admin data. ${error.message}`;
+    message(text, true);
+  }
+}
+
+$('login-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    const response = await fetch('/api/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('password').value, code: $('totp').value }) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Sign in failed.');
+    $('notice').classList.add('hidden');
+    $('password').value = ''; $('totp').value = ''; showDashboard();
+  } catch (error) { message(error.message, true); }
+});
+
+$('logout').addEventListener('click', async () => { try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } finally { showLogin(); } });
+$('search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { page = 0; void refreshRestaurants().catch((error) => message(error.message, true)); }, 300);
+});
+for (const id of ['access-filter', 'subscription-filter']) $(id).addEventListener('change', () => { page = 0; void refreshRestaurants().catch((error) => message(error.message, true)); });
+$('previous').addEventListener('click', () => { page = Math.max(0, page - 1); void refreshRestaurants().catch((error) => message(error.message, true)); });
+$('next').addEventListener('click', () => { if ((page + 1) * pageSize < total) page++; void refreshRestaurants().catch((error) => message(error.message, true)); });
+$('access-cancel').addEventListener('click', () => $('access-dialog').close());
+$('access-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!selectedRestaurant) return;
+  const confirm = $('access-confirm'); confirm.disabled = true;
+  try {
+    const active = !selectedRestaurant.active;
+    await api(`/restaurants/${encodeURIComponent(selectedRestaurant.id)}/status`, { method: 'PATCH', body: JSON.stringify({ active, reason: $('access-reason').value.trim() }) });
+    $('access-dialog').close();
+    message(`${selectedRestaurant.name} is ${active ? 'active' : 'paused'}.`);
+    selectedRestaurant = null;
+    await Promise.all([refreshOverview(), refreshRestaurants(), refreshAudit()]);
+  } catch (error) { message(error.message, true); }
+  finally { confirm.disabled = false; }
+});
+
+$('pricing-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = $('pricing-form').querySelector('[type="submit"]'); submit.disabled = true;
+  try {
+    const standard = Number($('standard-price').value);
+    const founding = Number($('founding-price').value);
+    if (!Number.isFinite(standard) || !Number.isFinite(founding)) throw new Error('Enter valid prices in rupees.');
+    if ($('pricing-reason').value.trim().length < 4) throw new Error('Explain why you are changing the prices.');
+    await api('/pricing', { method: 'PUT', body: JSON.stringify({
+      pricePaise: Math.round(standard * 100), foundingPricePaise: Math.round(founding * 100),
+      foundingLimit: Number($('founding-limit').value), trialDays: Number($('trial-days').value),
+      reason: $('pricing-reason').value.trim()
+    }) });
+    $('pricing-reason').value = '';
+    message('Mesa price settings saved. Existing restaurants keep their saved price.');
+    await Promise.all([refreshPricing(), refreshAudit()]);
+  } catch (error) { message(error.message, true); }
+  finally { submit.disabled = false; }
+});
+
+fetch('/api/me', { credentials: 'same-origin' }).then((response) => response.json()).then((data) => data.authenticated ? showDashboard() : showLogin()).catch(showLogin);

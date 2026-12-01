@@ -422,7 +422,7 @@ p, body, .body-1, .body-2, .body-3, .body-4, .body-5, .body-6 {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Customer flow */
-.customer-page { min-height: 100vh; padding-bottom: max(96px, calc(env(safe-area-inset-bottom, 0px) + 96px)); }
+.customer-page { min-height: 100vh; padding-bottom: max(140px, calc(env(safe-area-inset-bottom, 0px) + 140px)); }
 .customer-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); margin: 12px 0 16px; flex-wrap: wrap; }
 .customer-header-brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 180px; }
 .customer-header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }

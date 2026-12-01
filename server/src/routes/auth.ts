@@ -8,6 +8,7 @@ import { AuthVerification } from '../models/AuthVerification.js';
 import { CustomerSession } from '../models/CustomerSession.js';
 import { Restaurant } from '../models/Restaurant.js';
 import { User } from '../models/User.js';
+import { Subscription } from '../models/Subscription.js';
 import {
   consumeDailyEmailQuota,
   createEmailDelivery,
@@ -18,6 +19,7 @@ import { DevelopmentOtpDelivery, TwilioSmsDelivery, TwilioVerifyDelivery, type O
 import { hashPassword, verifyPassword } from '../services/password.js';
 import { AppError } from '../utils/errors.js';
 import { normalizePhone } from '../utils/validation.js';
+import { createTrialSubscription, releaseFoundingSlot } from '../services/subscriptionPricing.js';
 
 const router = Router();
 const emailDelivery = createEmailDelivery();
@@ -40,7 +42,7 @@ const smsDelivery: OtpDelivery = env.OTP_MODE === 'mock' || !isTwilioConfigured
 
 const authRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: env.NODE_ENV === 'test' ? 200 : 20,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (_req, res) => res.status(429).json({ error: { code: 'AUTH_RATE_LIMITED', message: 'Too many sign-in requests. Try again later.' } })
@@ -243,6 +245,7 @@ router.post('/register-verify', authRateLimit, async (req, res) => {
   const { restaurantName, ownerName, passwordHash } = record.pendingPayload;
   const restaurant = await Restaurant.create({ name: restaurantName, slug: makeSlug(restaurantName) });
   let createdUserId: string | undefined;
+  let createdSubscription: Awaited<ReturnType<typeof createTrialSubscription>> | undefined;
   try {
     const user = await User.create({
       restaurantId: restaurant._id,
@@ -254,15 +257,27 @@ router.post('/register-verify', authRateLimit, async (req, res) => {
       role: 'owner'
     });
     createdUserId = user.id;
+    createdSubscription = await createTrialSubscription(restaurant._id);
     await AuthVerification.deleteOne({ _id: record._id });
     await regenerateSession(req);
     req.session.userId = String(user._id);
     req.session.tokenVersion = user.tokenVersion ?? 0;
     res.status(201).json({
       user: { id: user.id, name: user.name, email: user.email, role: user.role },
-      restaurant: { id: restaurant.id, name: restaurant.name, slug: restaurant.slug }
+      restaurant: { id: restaurant.id, name: restaurant.name, slug: restaurant.slug },
+      subscription: {
+        status: createdSubscription.status,
+        planKey: createdSubscription.planKey,
+        pricePaise: createdSubscription.pricePaise,
+        priceTier: createdSubscription.priceTier,
+        trialEndsAt: createdSubscription.trialEndsAt
+      }
     });
   } catch (error) {
+    if (createdSubscription) {
+      await Subscription.deleteOne({ _id: createdSubscription._id });
+      await releaseFoundingSlot(createdSubscription);
+    }
     if (createdUserId) await User.deleteOne({ _id: createdUserId });
     await Restaurant.deleteOne({ _id: restaurant._id });
     throw error;
@@ -280,15 +295,31 @@ router.post('/register', authRateLimit, async (req, res) => {
   if (await User.exists({ email })) throw new AppError(409, 'EMAIL_IN_USE', 'An account with that email already exists.');
   const restaurant = await Restaurant.create({ name: restaurantName, slug: makeSlug(restaurantName) });
   let createdUserId: string | undefined;
+  let createdSubscription: Awaited<ReturnType<typeof createTrialSubscription>> | undefined;
   try {
     const passwordHash = await hashPassword(password);
     const user = await User.create({ restaurantId: restaurant._id, name: ownerName, email, emailVerified: true, passwordHash, tokenVersion: 0, role: 'owner' });
     createdUserId = user.id;
+    createdSubscription = await createTrialSubscription(restaurant._id);
     await regenerateSession(req);
     req.session.userId = String(user._id);
     req.session.tokenVersion = user.tokenVersion ?? 0;
-    res.status(201).json({ user: { id: user.id, name: user.name, email: user.email, role: user.role }, restaurant: { id: restaurant.id, name: restaurant.name, slug: restaurant.slug } });
+    res.status(201).json({
+      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      restaurant: { id: restaurant.id, name: restaurant.name, slug: restaurant.slug },
+      subscription: {
+        status: createdSubscription.status,
+        planKey: createdSubscription.planKey,
+        pricePaise: createdSubscription.pricePaise,
+        priceTier: createdSubscription.priceTier,
+        trialEndsAt: createdSubscription.trialEndsAt
+      }
+    });
   } catch (error) {
+    if (createdSubscription) {
+      await Subscription.deleteOne({ _id: createdSubscription._id });
+      await releaseFoundingSlot(createdSubscription);
+    }
     if (createdUserId) await User.deleteOne({ _id: createdUserId });
     await Restaurant.deleteOne({ _id: restaurant._id });
     throw error;

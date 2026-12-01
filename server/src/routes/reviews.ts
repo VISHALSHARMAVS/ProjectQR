@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Types } from 'mongoose';
 import { z } from 'zod';
 import { requireCustomer, requireCustomerQr, requirePermission, requireStaff } from '../middleware/auth.js';
 import { Customer } from '../models/Customer.js';
@@ -48,8 +49,16 @@ customerReviewRouter.post('/', async (req, res) => {
 
   let orderNumber = '';
   if (parsed.data.orderId) {
-    const order = await Order.findById(parsed.data.orderId).select('orderNumber');
-    if (order) orderNumber = order.orderNumber;
+    const order = await Order.findOne({
+      _id: parsed.data.orderId,
+      restaurantId: req.customer!.restaurantId,
+      tableId: req.customer!.tableId
+    }).select('orderNumber');
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found for this table.');
+    if (await Review.exists({ restaurantId: req.customer!.restaurantId, orderId: parsed.data.orderId })) {
+      throw new AppError(409, 'DUPLICATE_REVIEW', 'You have already submitted feedback for this order.');
+    }
+    orderNumber = order.orderNumber;
   }
 
   const mappedDishRatings = parsed.data.dishRatings.map((d) => ({
@@ -122,55 +131,92 @@ customerReviewRouter.patch('/:id/google-click', async (req, res) => {
 restaurantReviewRouter.use(requireStaff);
 
 restaurantReviewRouter.get('/', requirePermission('canManageReviews'), async (req, res) => {
-  const reviews = await Review.find(tenantFilter(req.staff!.restaurantId))
-    .sort({ createdAt: -1 })
-    .limit(100) as unknown as ReviewDoc[];
+  const rId = new Types.ObjectId(String(req.staff!.restaurantId));
 
-  let totalRatingSum = 0;
-  let positiveCount = 0;
-  let neutralCount = 0;
-  let negativeCount = 0;
-  let googleRedirectCount = 0;
-  let unresolvedComplaints = 0;
-  const ratingDistribution: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  const dishMap = new Map<string, { dishName: string; thumbsUp: number; thumbsDown: number }>();
-
-  for (const rev of reviews) {
-    totalRatingSum += rev.rating;
-    ratingDistribution[rev.rating] = (ratingDistribution[rev.rating] || 0) + 1;
-    if (rev.sentiment === 'POSITIVE') positiveCount++;
-    else if (rev.sentiment === 'NEUTRAL') neutralCount++;
-    else if (rev.sentiment === 'NEGATIVE') negativeCount++;
-    if (rev.postedToGoogle) googleRedirectCount++;
-    if (rev.status !== 'RESOLVED' && rev.rating <= 3) unresolvedComplaints++;
-
-    for (const d of rev.dishRatings || []) {
-      const key = d.name;
-      if (!dishMap.has(key)) {
-        dishMap.set(key, { dishName: d.name, thumbsUp: 0, thumbsDown: 0 });
+  const [reviews, summaryAgg, dishLeaderboardAgg] = await Promise.all([
+    Review.find(tenantFilter(req.staff!.restaurantId))
+      .sort({ createdAt: -1 })
+      .limit(100) as unknown as Promise<ReviewDoc[]>,
+    Review.aggregate<{
+      totalReviews: number;
+      totalRatingSum: number;
+      positiveCount: number;
+      neutralCount: number;
+      negativeCount: number;
+      googleRedirectCount: number;
+      unresolvedComplaints: number;
+      r1: number;
+      r2: number;
+      r3: number;
+      r4: number;
+      r5: number;
+    }>([
+      { $match: { restaurantId: rId } },
+      {
+        $group: {
+          _id: null,
+          totalReviews: { $sum: 1 },
+          totalRatingSum: { $sum: '$rating' },
+          positiveCount: { $sum: { $cond: [{ $eq: ['$sentiment', 'POSITIVE'] }, 1, 0] } },
+          neutralCount: { $sum: { $cond: [{ $eq: ['$sentiment', 'NEUTRAL'] }, 1, 0] } },
+          negativeCount: { $sum: { $cond: [{ $eq: ['$sentiment', 'NEGATIVE'] }, 1, 0] } },
+          googleRedirectCount: { $sum: { $cond: [{ $eq: ['$postedToGoogle', true] }, 1, 0] } },
+          unresolvedComplaints: {
+            $sum: { $cond: [{ $and: [{ $ne: ['$status', 'RESOLVED'] }, { $lte: ['$rating', 3] }] }, 1, 0] }
+          },
+          r1: { $sum: { $cond: [{ $eq: ['$rating', 1] }, 1, 0] } },
+          r2: { $sum: { $cond: [{ $eq: ['$rating', 2] }, 1, 0] } },
+          r3: { $sum: { $cond: [{ $eq: ['$rating', 3] }, 1, 0] } },
+          r4: { $sum: { $cond: [{ $eq: ['$rating', 4] }, 1, 0] } },
+          r5: { $sum: { $cond: [{ $eq: ['$rating', 5] }, 1, 0] } }
+        }
       }
-      const entry = dishMap.get(key)!;
-      if (d.thumbsUp) entry.thumbsUp++;
-      else entry.thumbsDown++;
-    }
-  }
+    ]),
+    Review.aggregate<{
+      _id: string;
+      dishName: string;
+      thumbsUp: number;
+      thumbsDown: number;
+      totalVotes: number;
+    }>([
+      { $match: { restaurantId: rId } },
+      { $unwind: '$dishRatings' },
+      {
+        $group: {
+          _id: { $ifNull: [{ $toString: '$dishRatings.menuItemId' }, '$dishRatings.name'] },
+          dishName: { $last: '$dishRatings.name' },
+          thumbsUp: { $sum: { $cond: ['$dishRatings.thumbsUp', 1, 0] } },
+          thumbsDown: { $sum: { $cond: ['$dishRatings.thumbsUp', 0, 1] } },
+          totalVotes: { $sum: 1 }
+        }
+      },
+      { $sort: { totalVotes: -1, thumbsUp: -1 } },
+      { $limit: 30 }
+    ])
+  ]);
 
-  const totalReviews = reviews.length;
-  const averageRating = totalReviews > 0 ? Number((totalRatingSum / totalReviews).toFixed(1)) : 5.0;
+  const stats = summaryAgg[0];
+  const totalReviews = stats?.totalReviews ?? 0;
+  const positiveCount = stats?.positiveCount ?? 0;
+  const googleRedirectCount = stats?.googleRedirectCount ?? 0;
+  const averageRating = totalReviews > 0 ? Number(((stats?.totalRatingSum ?? 0) / totalReviews).toFixed(1)) : 5.0;
   const googleClickConversionRate = positiveCount > 0 ? Math.round((googleRedirectCount / positiveCount) * 100) : 0;
 
-  const dishLeaderboard = Array.from(dishMap.values())
-    .map((item) => {
-      const totalVotes = item.thumbsUp + item.thumbsDown;
-      return {
-        dishName: item.dishName,
-        thumbsUp: item.thumbsUp,
-        thumbsDown: item.thumbsDown,
-        totalVotes,
-        satisfactionRate: totalVotes > 0 ? Math.round((item.thumbsUp / totalVotes) * 100) : 100
-      };
-    })
-    .sort((a, b) => b.totalVotes - a.totalVotes);
+  const ratingDistribution: Record<number, number> = {
+    1: stats?.r1 ?? 0,
+    2: stats?.r2 ?? 0,
+    3: stats?.r3 ?? 0,
+    4: stats?.r4 ?? 0,
+    5: stats?.r5 ?? 0
+  };
+
+  const dishLeaderboard = dishLeaderboardAgg.map((item) => ({
+    dishName: item.dishName,
+    thumbsUp: item.thumbsUp,
+    thumbsDown: item.thumbsDown,
+    totalVotes: item.totalVotes,
+    satisfactionRate: item.totalVotes > 0 ? Math.round((item.thumbsUp / item.totalVotes) * 100) : 100
+  }));
 
   res.json({
     summary: {
@@ -179,10 +225,10 @@ restaurantReviewRouter.get('/', requirePermission('canManageReviews'), async (re
       ratingDistribution,
       sentimentCounts: {
         POSITIVE: positiveCount,
-        NEUTRAL: neutralCount,
-        NEGATIVE: negativeCount
+        NEUTRAL: stats?.neutralCount ?? 0,
+        NEGATIVE: stats?.negativeCount ?? 0
       },
-      unresolvedComplaints,
+      unresolvedComplaints: stats?.unresolvedComplaints ?? 0,
       googleClicks: googleRedirectCount,
       googleClickConversionRate
     },

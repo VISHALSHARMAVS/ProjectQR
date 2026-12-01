@@ -11,7 +11,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
-    "seed": "tsx src/seed.ts"
+    "seed": "tsx src/seed.ts",
+    "admin:init": "tsx src/adminInit.ts",
+    "admin:local": "tsx src/adminServer.ts",
+    "loadtest": "tsx src/loadtest.ts"
   },
   "dependencies": {
     "@types/cors": "^2.8.19",
@@ -32,6 +35,7 @@
     "helmet": "^8.1.0",
     "mongoose": "^9.11.4",
     "multer": "^2.0.2",
+    "paytmchecksum": "^1.5.1",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.4",
     "typescript": "^5.9.3",

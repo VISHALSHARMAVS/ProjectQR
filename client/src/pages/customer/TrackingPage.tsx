@@ -15,7 +15,7 @@ import type { OrderRecord, OrderStatus, RestaurantInfo } from '../../types';
 
 interface PaymentIntentResponse {
   paymentIntent: {
-    mode: 'razorpay_checkout' | 'cashfree_checkout' | 'upi_intent';
+    mode: 'razorpay_checkout' | 'cashfree_checkout' | 'paytm_checkout' | 'upi_intent';
     provider: string;
     orderId: string;
     orderNumber: string;
@@ -25,6 +25,8 @@ interface PaymentIntentResponse {
     gatewayOrderId?: string;
     gatewayKeyId?: string;
     paymentSessionId?: string;
+    paytmTxnToken?: string;
+    paytmHost?: string;
     upiUri?: string;
     upiId?: string;
     supportsAutoWebhook: boolean;
@@ -61,6 +63,7 @@ export default function TrackingPage() {
   const [billError, setBillError] = useState('');
   const [intentLoading, setIntentLoading] = useState(false);
   const [paymentIntent, setPaymentIntent] = useState<PaymentIntentResponse['paymentIntent'] | null>(null);
+  const [paymentMessage, setPaymentMessage] = useState('');
 
   const sessionQuery = useQuery({
     queryKey: ['customer-session', token],
@@ -75,6 +78,24 @@ export default function TrackingPage() {
     enabled: Boolean(orderId),
     refetchInterval: false,
     retry: false
+  });
+
+  const paymentStatusQuery = useQuery({
+    queryKey: ['customer-payment-status', orderId, token],
+    queryFn: async () => {
+      const result = await api.get<{ status: string; paymentStatus: 'UNPAID' | 'PAID' }>(
+        `/customer/orders/${encodeURIComponent(orderId)}/payment-status?token=${encodeURIComponent(token)}`
+      );
+      if (result.paymentStatus === 'PAID') await queryClient.invalidateQueries({ queryKey: ['customer-order', orderId, token] });
+      return result;
+    },
+    enabled: Boolean(
+      orderQuery.data?.order.paymentStatus === 'UNPAID' &&
+      orderQuery.data.order.paymentCheckAvailable &&
+      sessionQuery.data?.restaurant.paymentGateway === 'paytm'
+    ),
+    refetchInterval: (query) => query.state.data?.status === 'TXN_FAILURE' ? false : 12000,
+    retry: 1
   });
 
   useOrderSocket(
@@ -118,7 +139,9 @@ export default function TrackingPage() {
         {}
       );
       setPaymentIntent(res.paymentIntent);
+      setPaymentMessage('');
       setBillSheetOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['customer-order', orderId, token] });
     } catch (err: unknown) {
       setBillError(err instanceof ApiError ? err.message : 'UPI payment is unavailable right now. Please choose Cash or Card.');
     } finally {
@@ -128,6 +151,57 @@ export default function TrackingPage() {
 
   const handleOpenGatewayCheckout = () => {
     if (!paymentIntent) return;
+    if (paymentIntent.mode === 'paytm_checkout' && paymentIntent.gatewayOrderId && paymentIntent.paytmTxnToken && paymentIntent.paytmHost) {
+      const allowedHosts = ['https://secure.paytmpayments.com', 'https://securestage.paytmpayments.com'];
+      if (!allowedHosts.includes(paymentIntent.paytmHost)) {
+        setPaymentMessage('Paytm checkout could not be opened. Please ask the waiter for your bill.');
+        return;
+      }
+      type PaytmCheckout = { onLoad: (callback: () => void) => void; init: (config: Record<string, unknown>) => Promise<void>; invoke: () => void; close?: () => void };
+      const win = window as Window & { Paytm?: { CheckoutJS?: PaytmCheckout } };
+      const launch = () => {
+        const checkout = win.Paytm?.CheckoutJS;
+        if (!checkout) {
+          setPaymentMessage('Paytm checkout did not load. Check your connection and try again.');
+          return;
+        }
+        const config = {
+          root: '',
+          flow: 'DEFAULT',
+          data: {
+            orderId: paymentIntent.gatewayOrderId,
+            token: paymentIntent.paytmTxnToken,
+            tokenType: 'TXN_TOKEN',
+            amount: (paymentIntent.amountPaise / 100).toFixed(2)
+          },
+          merchant: { name: paymentIntent.restaurantName, redirect: false },
+          handler: {
+            transactionStatus: () => {
+              checkout.close?.();
+              void queryClient.invalidateQueries({ queryKey: ['customer-payment-status', orderId, token] });
+              void queryClient.invalidateQueries({ queryKey: ['customer-order', orderId, token] });
+            },
+            notifyMerchant: () => undefined
+          }
+        };
+        checkout.onLoad(() => {
+          void checkout.init(config).then(() => checkout.invoke()).catch(() => {
+            setPaymentMessage('Paytm checkout could not start. Please try again or ask the waiter for your bill.');
+          });
+        });
+      };
+      if (win.Paytm?.CheckoutJS) {
+        launch();
+      } else {
+        const script = document.createElement('script');
+        script.src = `${paymentIntent.paytmHost}/merchantpgpui/checkoutjs/merchants/${encodeURIComponent(paymentIntent.gatewayKeyId || '')}.js`;
+        script.crossOrigin = 'anonymous';
+        script.onload = launch;
+        script.onerror = () => setPaymentMessage('Paytm checkout did not load. Check your connection and try again.');
+        document.head.appendChild(script);
+      }
+      return;
+    }
     if (paymentIntent.mode === 'razorpay_checkout' && paymentIntent.gatewayKeyId && paymentIntent.gatewayOrderId) {
       const win = window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void } };
       const launch = () => {
@@ -459,6 +533,16 @@ export default function TrackingPage() {
                   >
                     {t('payWithGateway', lang, { amount: (order.totalPaise / 100).toFixed(0) })}
                   </button>
+                ) : paymentIntent.mode === 'paytm_checkout' ? (
+                  <>
+                    <button type="button" className="btn full" style={{ background: '#072654', color: '#ffffff', fontWeight: 700, minHeight: 44 }} onClick={handleOpenGatewayCheckout}>
+                      Pay securely with UPI · {money(order.totalPaise)}
+                    </button>
+                    <p className="muted" style={{ fontSize: 11, textAlign: 'center' }}>Payment is confirmed by Paytm. Please keep this page open until the result appears.</p>
+                    {paymentStatusQuery.isFetching && <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>Checking payment status…</p>}
+                    {paymentStatusQuery.data?.status === 'TXN_FAILURE' && <p className="form-error" role="status" style={{ marginTop: 8 }}>Payment failed. Your bill is still unpaid. Use “Change” to try again or ask the waiter for help.</p>}
+                    {paymentMessage && <div className="form-error" role="alert" style={{ marginTop: 8 }}>{paymentMessage}</div>}
+                  </>
                 ) : paymentIntent.upiUri ? (
                   (() => {
                     const upiParams = paymentIntent.upiUri.replace(/^upi:\/\/pay\?/, '');
@@ -620,8 +704,8 @@ export default function TrackingPage() {
                       {t('total', lang)} · {money(order.totalPaise)}
                     </strong>
                   <span className="muted" style={{ fontSize: 11 }}>
-                    {sessionQuery.data?.restaurant?.upiPaymentsEnabled ? 'Cash, Card, or verified UPI' : 'A waiter will bring your bill'}
-                    </span>
+                    {sessionQuery.data?.restaurant?.upiPaymentsEnabled ? 'Cash, Card, or verified UPI' : 'Cash or Card via Waiter'}
+                  </span>
                   </div>
                   <span className="pill gray" style={{ fontSize: 10, fontWeight: 700 }}>
                     UNPAID
@@ -644,7 +728,7 @@ export default function TrackingPage() {
                     boxShadow: '0 4px 12px rgba(49, 91, 67, 0.2)'
                   }}
                   disabled={billRequesting}
-                  onClick={() => sessionQuery.data?.restaurant?.upiPaymentsEnabled ? setBillSheetOpen(true) : void handleRequestBill(null)}
+                  onClick={() => setBillSheetOpen(true)}
                 >
                   <span>{billRequesting ? t('sendingBillRequest', lang) : `🧾 ${t('askForBill', lang)}`}</span>
                 </button>

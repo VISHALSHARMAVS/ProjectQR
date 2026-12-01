@@ -255,7 +255,9 @@ const settingsSchema = z.object({
   requireCustomerOtp: z.boolean().optional(),
   googleReviewUrl: z.string().trim().max(2048).optional(),
   upiPaymentsEnabled: z.boolean().optional(),
-  paymentGateway: z.enum(['direct_upi', 'razorpay', 'cashfree', 'custom']).optional(),
+  paymentGateway: z.enum(['direct_upi', 'razorpay', 'cashfree', 'paytm', 'custom']).optional(),
+  gatewayEnvironment: z.enum(['sandbox', 'production']).optional(),
+  gatewayWebsiteName: z.string().trim().min(1).max(40).optional(),
   gatewayKeyId: z.string().trim().max(200).optional(),
   gatewayKeySecret: z.string().trim().max(200).optional(),
   webhookSecret: z.string().trim().max(200).optional(),
@@ -268,12 +270,20 @@ function safeSettingsResponse(restaurant: Record<string, unknown>) {
   const webhookSecretConfigured = Boolean(restaurant.webhookSecret);
   delete restaurant.gatewayKeySecret;
   delete restaurant.webhookSecret;
-  return { restaurant: { ...restaurant, paymentCredentialsConfigured, webhookSecretConfigured } };
+  const callbackPath = restaurant.paymentGateway === 'paytm' ? '/api/webhooks/paytm' : '/api/webhooks/payment';
+  return {
+    restaurant: {
+      ...restaurant,
+      paymentCredentialsConfigured,
+      webhookSecretConfigured,
+      paymentCallbackUrl: `${env.PUBLIC_APP_URL.replace(/\/$/, '')}${callbackPath}`
+    }
+  };
 }
 
 restaurantRouter.get('/settings', async (req, res) => {
   const restaurant = await Restaurant.findById(req.staff!.restaurantId)
-    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews defaultLanguage active')
+    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews defaultLanguage active')
     .lean() as (Record<string, unknown> | null);
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   res.json(safeSettingsResponse(restaurant));
@@ -281,19 +291,24 @@ restaurantRouter.get('/settings', async (req, res) => {
 restaurantRouter.patch('/settings', requireRoles('owner'), async (req, res) => {
   const parsed = settingsSchema.safeParse(req.body);
   if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) throw new AppError(400, 'INVALID_INPUT', parsed.success ? 'Provide at least one setting.' : parsed.error.issues[0]?.message ?? 'Invalid settings.');
-  const current = await Restaurant.findById(req.staff!.restaurantId).select('paymentGateway gatewayKeyId gatewayKeySecret webhookSecret upiPaymentsEnabled');
+  const current = await Restaurant.findById(req.staff!.restaurantId).select('paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret upiPaymentsEnabled');
   if (!current) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   const nextGateway = parsed.data.paymentGateway ?? current.paymentGateway;
+  const nextGatewayEnvironment = parsed.data.gatewayEnvironment ?? current.gatewayEnvironment ?? 'sandbox';
   const willEnableUpi = parsed.data.upiPaymentsEnabled ?? current.upiPaymentsEnabled ?? false;
   if (willEnableUpi) {
-    if (!['razorpay', 'cashfree'].includes(nextGateway || '')) {
-      throw new AppError(400, 'PAYMENT_PROVIDER_UNSUPPORTED', 'Choose Razorpay or Cashfree. This version does not support direct UPI or arbitrary bank integrations for automatic verification.');
+    if (!['razorpay', 'cashfree', 'paytm'].includes(nextGateway || '')) {
+      throw new AppError(400, 'PAYMENT_PROVIDER_UNSUPPORTED', 'Choose Paytm, Razorpay, or Cashfree for payment verification.');
     }
     const keyId = parsed.data.gatewayKeyId ?? current.gatewayKeyId;
     const keySecret = parsed.data.gatewayKeySecret || current.gatewayKeySecret;
     const webhookSecret = parsed.data.webhookSecret || current.webhookSecret;
-    if (!keyId || !keySecret || !webhookSecret) {
-      throw new AppError(400, 'PAYMENT_CONFIGURATION_INCOMPLETE', 'Add the provider key ID, provider secret, and webhook signing secret before enabling online UPI.');
+    const websiteName = parsed.data.gatewayWebsiteName ?? current.gatewayWebsiteName;
+    if (!keyId || !keySecret || (nextGateway === 'paytm' && !websiteName) || (nextGateway !== 'paytm' && !webhookSecret)) {
+      throw new AppError(400, 'PAYMENT_CONFIGURATION_INCOMPLETE', 'Add the provider ID and secret. Razorpay and Cashfree also need their webhook signing secret.');
+    }
+    if (nextGateway === 'paytm' && nextGatewayEnvironment === 'production' && websiteName === 'WEBSTAGING') {
+      throw new AppError(400, 'PAYMENT_CONFIGURATION_INCOMPLETE', 'Enter the production website name shown in your Paytm dashboard.');
     }
   }
   // Blank secret inputs mean "keep the existing secret"; credentials are never echoed back.
@@ -301,7 +316,7 @@ restaurantRouter.patch('/settings', requireRoles('owner'), async (req, res) => {
   if (!updates.gatewayKeySecret) delete updates.gatewayKeySecret;
   if (!updates.webhookSecret) delete updates.webhookSecret;
   const restaurant = await Restaurant.findByIdAndUpdate(req.staff!.restaurantId, updates, { returnDocument: 'after', runValidators: true })
-    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews defaultLanguage active')
+    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews defaultLanguage active')
     .lean() as (Record<string, unknown> | null);
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   res.json(safeSettingsResponse(restaurant));

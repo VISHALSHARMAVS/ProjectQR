@@ -4,6 +4,7 @@ import { Restaurant, type RestaurantDoc } from '../models/Restaurant.js';
 import {
   CashfreeAdapter,
   DirectBankAcquirerAdapter,
+  PaytmAdapter,
   RazorpayAdapter,
   resolvePaymentAdapter,
   type PaymentProviderAdapter
@@ -12,6 +13,50 @@ import { AppError } from '../utils/errors.js';
 import { settleOrderRecord } from './orders.js';
 
 export const webhooksRouter = Router();
+
+// Paytm's callback is treated only as a signal. Its checksum is verified, then
+// the server asks Paytm's signed status API before settling the bill.
+webhooksRouter.post('/paytm', async (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const orderId = typeof body.ORDERID === 'string' ? body.ORDERID.trim() : '';
+  if (!orderId) throw new AppError(400, 'INVALID_WEBHOOK_PAYLOAD', 'Paytm callback did not include an order reference.');
+
+  const order = await Order.findOne({ gatewayOrderId: orderId }) as unknown as OrderDoc | null;
+  if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'Payment order was not found.');
+  const restaurant = await Restaurant.findById(order.restaurantId) as unknown as RestaurantDoc | null;
+  if (!restaurant?.upiPaymentsEnabled || restaurant.paymentGateway !== 'paytm') {
+    throw new AppError(403, 'PAYMENTS_NOT_CONFIGURED', 'Paytm is not enabled for this restaurant.');
+  }
+  const adapter = new PaytmAdapter();
+  if (!await adapter.verifyCallback(body, restaurant)) {
+    throw new AppError(401, 'INVALID_SIGNATURE', 'Paytm callback signature verification failed.');
+  }
+  if (order.paymentStatus === 'PAID') return res.json({ status: 'already_settled' });
+
+  const status = await adapter.getTransactionStatus(orderId, restaurant);
+  if (status.mid !== restaurant.gatewayKeyId || status.orderId !== orderId) {
+    throw new AppError(502, 'GATEWAY_STATUS_MISMATCH', 'Paytm returned a payment status that does not match this order.');
+  }
+  if (status.resultInfo?.resultStatus !== 'TXN_SUCCESS') {
+    return res.json({ status: status.resultInfo?.resultStatus || 'PENDING', settled: false });
+  }
+  const amountPaise = typeof status.txnAmount === 'string' && /^\d+(\.\d{1,2})?$/.test(status.txnAmount)
+    ? Math.round(Number(status.txnAmount) * 100)
+    : -1;
+  if (status.paymentMode !== 'UPI' || amountPaise !== order.totalPaise || !status.txnId) {
+    throw new AppError(400, 'PAYMENT_MISMATCH', 'Paytm payment mode or amount did not match the order.');
+  }
+  await settleOrderRecord({
+    orderId: order._id,
+    restaurantId: order.restaurantId,
+    paymentMethod: 'UPI',
+    autoConfirmed: true,
+    transactionReference: status.bankTxnId || status.rrnCode || status.txnId,
+    gatewayOrderId: orderId,
+    gatewayPaymentId: status.txnId
+  });
+  res.json({ status: 'ok', settled: true });
+});
 
 function detectWebhookAdapter(
   body: Record<string, unknown>,

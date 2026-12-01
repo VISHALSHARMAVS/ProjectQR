@@ -21,6 +21,16 @@ interface OtpResponse {
   mockOtp?: string;
 }
 
+interface RegistrationResponse extends StaffIdentity {
+  subscription: {
+    status: 'TRIAL';
+    planKey: string;
+    pricePaise: number;
+    priceTier: 'FOUNDING' | 'STANDARD';
+    trialEndsAt: string;
+  };
+}
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HAS_LETTER_AND_DIGIT = /^(?=.*[a-zA-Z])(?=.*\d).{10,72}$/;
 
@@ -124,21 +134,22 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgo
 
   const registerVerifyMutation = useMutation({
     mutationFn: () =>
-      api.post<StaffIdentity>('/auth/register-verify', {
+      api.post<RegistrationResponse>('/auth/register-verify', {
         email: email.trim(),
         code: code.trim()
       }),
     onSuccess: async (data) => {
       setError('');
       setFieldErrors({});
-      setSuccessMessage('Email verified & restaurant created! Redirecting…');
+      const monthlyPrice = (data.subscription.pricePaise / 100).toLocaleString('en-IN');
+      setSuccessMessage(`Your 14-day trial has started. Your rate after the trial is ₹${monthlyPrice}/month. Automatic subscription billing is not enabled yet.`);
       if (data?.user && data?.restaurant) {
         queryClient.setQueryData(['staff', 'me'], data);
       }
       await queryClient.invalidateQueries({ queryKey: ['staff', 'me'] });
       redirectTimerRef.current = window.setTimeout(() => {
         navigate('/dashboard', { replace: true });
-      }, 650);
+      }, 2200);
     },
     onError: (cause: Error) => {
       setError(cause instanceof ApiError ? cause.message : 'Could not verify code. Please try again.');
@@ -315,6 +326,12 @@ export default function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgo
           <p className="muted" style={{ margin: '0 0 22px', fontSize: 13 }}>
             {subtitle}
           </p>
+
+          {isRegister && (
+            <p role="note" className="muted" style={{ margin: '0 0 18px', padding: '12px 14px', borderRadius: 10, background: 'var(--surface-soft, #f2f6f2)', lineHeight: 1.55 }}>
+              14-day free trial. The first 5 verified restaurants get ₹699/month after the trial; later signups get ₹999/month. Your assigned rate appears after verification. Automatic subscription billing is not enabled yet.
+            </p>
+          )}
 
           <form className="form-grid" noValidate onSubmit={handleSubmit}>
             {/* Invisible honeypot field for bot trapping */}

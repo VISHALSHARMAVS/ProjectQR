@@ -101,6 +101,7 @@ describe('Hardened Restaurant Auth, Email OTP, Staff Phone Login & Password Rese
 
     expect(verifyRes.body.restaurant.name).toBe('Spice House');
     expect(verifyRes.body.user.email).toBe('aarav@spicehouse.in');
+    expect(verifyRes.body.subscription).toMatchObject({ status: 'TRIAL', priceTier: 'FOUNDING', pricePaise: 69_900 });
     await agent.get('/api/auth/me').expect(200);
   });
 

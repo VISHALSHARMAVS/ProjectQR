@@ -7,6 +7,7 @@ declare module 'express-session' {
     userId?: string;
     tokenVersion?: number;
     customerSessionId?: string;
+    platformAdmin?: boolean;
   }
 }
 

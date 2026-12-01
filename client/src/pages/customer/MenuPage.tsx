@@ -29,6 +29,7 @@ interface CustomerMenu {
   items: MenuItem[];
   todaysWinner?: { menuItemId: string; name: string; quantityToday: number } | null;
   bestsellerItemIds?: string[];
+  topRatedItemIds?: string[];
 }
 
 export default function CustomerMenuPage() {
@@ -212,11 +213,12 @@ export default function CustomerMenuPage() {
   const items = useMemo(() => menuData?.items ?? [], [menuData]);
   const todaysWinner = menu.data?.todaysWinner;
   const bestsellerItemIds = useMemo(() => menu.data?.bestsellerItemIds ?? [], [menu.data?.bestsellerItemIds]);
+  const topRatedItemIds = useMemo(() => menu.data?.topRatedItemIds ?? [], [menu.data?.topRatedItemIds]);
   const queryClean = searchQuery.trim().toLowerCase();
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
-      if (bestsellerOnly && !item.isBestseller && !item.isChefSpecial && !bestsellerItemIds.includes(item._id) && item._id !== todaysWinner?.menuItemId) {
+      if (bestsellerOnly && !item.isBestseller && !item.isChefSpecial && !bestsellerItemIds.includes(item._id) && !topRatedItemIds.includes(item._id) && item._id !== todaysWinner?.menuItemId) {
         return false;
       }
       if (dietaryFilter !== 'ALL' && item.dietary !== dietaryFilter) return false;
@@ -227,7 +229,7 @@ export default function CustomerMenuPage() {
       }
       return true;
     });
-  }, [items, bestsellerOnly, bestsellerItemIds, todaysWinner, dietaryFilter, queryClean]);
+  }, [items, bestsellerOnly, bestsellerItemIds, topRatedItemIds, todaysWinner, dietaryFilter, queryClean]);
 
   const availableCategories = useMemo(() => {
     return categories.filter((category) => {
@@ -513,7 +515,7 @@ export default function CustomerMenuPage() {
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 10 }}>
               <div>
-                <strong className="title-3" style={{ color: 'var(--ink)', display: 'block' }}>{todaysWinner.name}</strong>
+                <strong className="title-3" style={{ color: 'var(--ink)', display: 'block' }}>{localizeText(winnerMenuItem.name, winnerMenuItem.translations, lang, 'name')}</strong>
                 <span className="body-6" style={{ color: 'var(--muted)', display: 'block', marginTop: 2 }}>
                   Ordered <strong>{todaysWinner.quantityToday} times</strong> today at {restaurant.name}
                 </span>
@@ -667,6 +669,7 @@ export default function CustomerMenuPage() {
               const hasCustomizations = (item.variants && item.variants.length > 0) || (item.addons && item.addons.length > 0);
               const isWinner = todaysWinner?.menuItemId === item._id;
               const isBestseller = Boolean(item.isBestseller || bestsellerItemIds.includes(item._id));
+              const isTopRated = topRatedItemIds.includes(item._id);
               const isSpecial = Boolean(item.isChefSpecial);
 
               return (
@@ -679,6 +682,10 @@ export default function CustomerMenuPage() {
                       ) : isBestseller ? (
                         <span className="swiggy-social-badge reordered">
                           <span className="meter" /> Bestseller
+                        </span>
+                      ) : isTopRated ? (
+                        <span className="swiggy-social-badge" style={{ background: 'var(--soft-orange)', color: 'var(--orange)', border: '1px solid var(--line)', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }}>
+                          Most Loved
                         </span>
                       ) : isSpecial ? (
                         <span className="swiggy-social-badge" style={{ background: 'var(--soft-green)', color: 'var(--green)', border: '1px solid var(--brand-border, var(--line))', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }}>

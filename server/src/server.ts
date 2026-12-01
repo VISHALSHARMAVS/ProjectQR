@@ -3,6 +3,7 @@ import session from 'express-session';
 import { connectDatabase } from './config/database.js';
 import { env } from './config/env.js';
 import { createApplication } from './app.js';
+import { ensureDefaultSubscriptionPlan } from './services/subscriptionPricing.js';
 
 async function main(): Promise<void> {
   const useMemoryDatabase = process.env.PROJECTQR_DEV_MEMORY_DB === 'true';
@@ -14,6 +15,7 @@ async function main(): Promise<void> {
     ? await (await import('mongodb-memory-server')).MongoMemoryServer.create()
     : undefined;
   await connectDatabase(memoryMongo?.getUri('projectqr'));
+  await ensureDefaultSubscriptionPlan();
   if (memoryMongo) console.info('Using disposable in-memory MongoDB; data will be discarded when the server stops.');
 
   const { httpServer, io } = createApplication(memoryMongo ? new session.MemoryStore() : undefined);

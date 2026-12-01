@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Mesa Platform Admin</title>
+    <link rel="stylesheet" href="/admin.css" />
+    <script src="/admin.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="top"><div><span class="eyebrow">LOCAL CONTROL PANEL</span><h1>Mesa Platform Admin</h1></div><button id="logout" class="button secondary hidden">Sign out</button></header>
+      <div id="notice" class="notice hidden" role="status"></div>
+      <section id="login-panel" class="card narrow">
+        <h2>Admin sign in</h2>
+        <p>This private local screen manages restaurant access, plans, and subscription records. Sign in with your password and authenticator code.</p>
+        <form id="login-form" class="stack">
+          <label>Admin password<input id="password" type="password" autocomplete="current-password" required maxlength="200" /></label>
+          <label>Authenticator code<input id="totp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label>
+          <button class="button" type="submit">Sign in</button>
+        </form>
+      </section>
+      <section id="dashboard" class="hidden">
+        <section aria-labelledby="overview-title">
+          <div class="section-heading"><div><h2 id="overview-title">Overview</h2><p>Live totals from Mesa’s database. Subscription statuses are records, not payment confirmations.</p></div></div>
+          <div id="overview" class="metrics" aria-live="polite"><p class="muted">Loading overview…</p></div>
+        </section>
+        <section class="card">
+          <div class="row between"><div><h2>Restaurants</h2><p>Find a restaurant, change its saved subscription record, or pause access.</p></div><div class="filters"><label class="search-label" for="search">Search<input id="search" placeholder="Name, slug, owner, or email" maxlength="80" autocomplete="off" /></label><label for="access-filter">Restaurant access<select id="access-filter"><option value="all">All restaurants</option><option value="active">Accepting orders</option><option value="paused">Paused</option></select></label><label for="subscription-filter">Subscription record<select id="subscription-filter"><option value="">All statuses</option><option>TRIAL</option><option>ACTIVE</option><option>PAST_DUE</option><option>CANCELED</option><option>SUSPENDED</option><option>LEGACY</option></select></label></div></div>
+          <p id="restaurant-loading" class="muted hidden" role="status">Loading restaurants…</p>
+          <div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Owner</th><th>Registered</th><th>Saved subscription</th><th>Manage</th></tr></thead><tbody id="restaurants"></tbody></table></div>
+          <div class="row between"><button id="previous" class="button secondary">Previous</button><span id="page-label" class="muted"></span><button id="next" class="button secondary">Next</button></div>
+        </section>
+        <section class="card"><h2>Mesa subscription price</h2><p>There is one Mesa subscription. These prices apply to new signups only. Existing restaurants keep their saved price. Mesa gives new signups a trial, but this panel does not collect payments or automatically end access.</p>
+          <div id="current-offer" class="offer-summary" role="status">Loading current price…</div>
+          <form id="pricing-form" class="grid">
+            <label>Standard monthly price (₹)<span class="field-help">Price for new signups after the founding offer is full.</span><input id="standard-price" type="number" min="0" step="1" required /></label>
+            <label>Founding monthly price (₹)<span class="field-help">Lower price for the first few signups.</span><input id="founding-price" type="number" min="0" step="1" required /></label>
+            <label>Number of founding prices<span class="field-help">How many new restaurants can get that lower price.</span><input id="founding-limit" type="number" min="0" max="100000" step="1" required /></label>
+            <label>Free trial length (days)<span class="field-help">Trial length given to new signups.</span><input id="trial-days" type="number" min="0" max="90" step="1" required /></label>
+            <label class="wide">Why are you changing these prices?<span class="field-help">This note is saved in the admin history.</span><input id="pricing-reason" required minlength="4" maxlength="500" /></label>
+            <div class="wide"><button class="button" type="submit" disabled>Save Mesa price</button></div>
+          </form>
+        </section>
+        <section class="card"><h2>Recent admin changes</h2><p>Review who or what changed, why, and the saved before and after values.</p><div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Reason</th><th>Change details</th></tr></thead><tbody id="audit"></tbody></table></div></section>
+      </section>
+      <dialog id="access-dialog" class="access-dialog" aria-labelledby="access-title">
+        <form id="access-form" class="stack">
+          <h2 id="access-title">Pause restaurant?</h2>
+          <p id="access-description">Pausing blocks staff access and new QR orders. Existing records stay saved.</p>
+          <label for="access-reason">Reason<input id="access-reason" required minlength="4" maxlength="500" /></label>
+          <div class="row dialog-actions"><button id="access-cancel" class="button secondary" type="button">Cancel</button><button id="access-confirm" class="button danger" type="submit">Pause restaurant</button></div>
+        </form>
+      </dialog>
+      <footer>Local-only tool · Keep this computer and its .env file private.</footer>
+    </main>
+  </body>
+</html>

@@ -113,10 +113,11 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
       directives: {
         defaultSrc: ["'self'"],
         imgSrc: ["'self'", 'data:', 'https:'],
-        connectSrc: ["'self'", 'ws:', 'wss:'],
+        connectSrc: ["'self'", 'ws:', 'wss:', 'https://secure.paytmpayments.com', 'https://securestage.paytmpayments.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://secure.paytmpayments.com', 'https://securestage.paytmpayments.com'],
+        frameSrc: ["'self'", 'https://secure.paytmpayments.com', 'https://securestage.paytmpayments.com'],
         objectSrc: ["'none'"],
         frameAncestors: ["'self'"]
       }
@@ -142,6 +143,7 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
     }
     next();
   });
+  app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   app.use(express.json({
     limit: '1mb',
     verify: (req, _res, buf) => {

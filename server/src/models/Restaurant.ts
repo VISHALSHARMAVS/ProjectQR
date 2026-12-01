@@ -19,7 +19,9 @@ const restaurantSchema = new Schema({
   upiPaymentsEnabled: { type: Boolean, default: false },
   // Kept for legacy documents only. Customer self-confirmation is never trusted.
   autoConfirmPayments: { type: Boolean, default: false },
-  paymentGateway: { type: String, enum: ['direct_upi', 'razorpay', 'cashfree', 'custom'], default: 'direct_upi' },
+  paymentGateway: { type: String, enum: ['direct_upi', 'razorpay', 'cashfree', 'paytm', 'custom'], default: 'direct_upi' },
+  gatewayEnvironment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },
+  gatewayWebsiteName: { type: String, trim: true, maxlength: 40, default: 'WEBSTAGING' },
   gatewayKeyId: { type: String, trim: true, default: '' },
   gatewayKeySecret: { type: String, trim: true, default: '', set: encryptPaymentSecret, get: decryptPaymentSecret },
   webhookSecret: { type: String, trim: true, default: '', set: encryptPaymentSecret, get: decryptPaymentSecret },
@@ -44,7 +46,9 @@ export interface RestaurantDoc {
   googleReviewUrl?: string;
   autoConfirmPayments?: boolean;
   upiPaymentsEnabled?: boolean;
-  paymentGateway?: 'direct_upi' | 'razorpay' | 'cashfree' | 'custom';
+  paymentGateway?: 'direct_upi' | 'razorpay' | 'cashfree' | 'paytm' | 'custom';
+  gatewayEnvironment?: 'sandbox' | 'production';
+  gatewayWebsiteName?: string;
   gatewayKeyId?: string;
   gatewayKeySecret?: string;
   webhookSecret?: string;

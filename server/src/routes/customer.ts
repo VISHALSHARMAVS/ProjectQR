@@ -13,6 +13,7 @@ import { MenuItem } from '../models/MenuItem.js';
 import { Order, type OrderDoc } from '../models/Order.js';
 import { OtpChallenge } from '../models/OtpChallenge.js';
 import { Restaurant } from '../models/Restaurant.js';
+import { Review } from '../models/Review.js';
 import { ServiceRequest } from '../models/ServiceRequest.js';
 import { TableCart } from '../models/TableCart.js';
 import { DevelopmentOtpDelivery, TwilioSmsDelivery, TwilioVerifyDelivery, type OtpDelivery } from '../services/otpDelivery.js';
@@ -526,37 +527,49 @@ customerRouter.post('/switch-table', requireCustomer, async (req, res) => {
 interface RestaurantMenuHighlights {
   todaysWinner: { menuItemId: string; name: string; quantityToday: number } | null;
   bestsellerItemIds: string[];
+  topRatedItemIds: string[];
   cachedUntil: number;
 }
 
 const menuHighlightsCache = new Map<string, RestaurantMenuHighlights>();
 
-async function getMenuHighlights(restaurantId: string): Promise<{
+function startOfTodayIst(): Date {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  istNow.setUTCHours(0, 0, 0, 0);
+  return new Date(istNow.getTime() - IST_OFFSET_MS);
+}
+
+async function getMenuHighlights(
+  restaurantId: string,
+  availableItemIds: Set<string>
+): Promise<{
   todaysWinner: { menuItemId: string; name: string; quantityToday: number } | null;
   bestsellerItemIds: string[];
+  topRatedItemIds: string[];
 }> {
   const now = Date.now();
   const cached = menuHighlightsCache.get(restaurantId);
   if (cached && cached.cachedUntil > now) {
     return {
-      todaysWinner: cached.todaysWinner,
-      bestsellerItemIds: cached.bestsellerItemIds
+      todaysWinner: cached.todaysWinner && availableItemIds.has(cached.todaysWinner.menuItemId) ? cached.todaysWinner : null,
+      bestsellerItemIds: cached.bestsellerItemIds.filter((id) => availableItemIds.has(id)),
+      topRatedItemIds: cached.topRatedItemIds.filter((id) => availableItemIds.has(id))
     };
   }
 
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  const startOfToday = startOfTodayIst();
   const rId = new Types.ObjectId(String(restaurantId));
 
-  const [todaysWinnerAgg, pastMonthTopAgg] = await Promise.all([
-    Order.aggregate([
+  const [todaysWinnerAgg, pastMonthTopAgg, dishReviewAgg] = await Promise.all([
+    Order.aggregate<{ _id: Types.ObjectId; name: string; count: number }>([
       { $match: { restaurantId: rId, status: { $ne: 'REJECTED' }, createdAt: { $gte: startOfToday } } },
       { $unwind: '$items' },
       { $group: { _id: '$items.menuItemId', name: { $first: '$items.name' }, count: { $sum: '$items.quantity' } } },
       { $sort: { count: -1 } },
-      { $limit: 1 }
+      { $limit: 5 }
     ]),
-    Order.aggregate([
+    Order.aggregate<{ _id: Types.ObjectId; count: number }>([
       {
         $match: {
           restaurantId: rId,
@@ -567,43 +580,76 @@ async function getMenuHighlights(restaurantId: string): Promise<{
       { $unwind: '$items' },
       { $group: { _id: '$items.menuItemId', count: { $sum: '$items.quantity' } } },
       { $sort: { count: -1 } },
-      { $limit: 8 }
+      { $limit: 15 }
+    ]),
+    Review.aggregate<{ _id: Types.ObjectId; thumbsUp: number; totalVotes: number }>([
+      { $match: { restaurantId: rId, createdAt: { $gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000) } } },
+      { $unwind: '$dishRatings' },
+      { $match: { 'dishRatings.menuItemId': { $ne: null } } },
+      {
+        $group: {
+          _id: '$dishRatings.menuItemId',
+          thumbsUp: { $sum: { $cond: ['$dishRatings.thumbsUp', 1, 0] } },
+          totalVotes: { $sum: 1 }
+        }
+      }
     ])
   ]);
 
+  const lowRatedItemIds = new Set<string>();
+  const topRatedItemIds: string[] = [];
+  for (const rev of dishReviewAgg) {
+    const id = String(rev._id);
+    if (!availableItemIds.has(id) || rev.totalVotes < 3) continue;
+    const rate = rev.thumbsUp / rev.totalVotes;
+    if (rate < 0.5) lowRatedItemIds.add(id);
+    else if (rate >= 0.8 && topRatedItemIds.length < 6) topRatedItemIds.push(id);
+  }
+
   let todaysWinner: { menuItemId: string; name: string; quantityToday: number } | null = null;
-  if (todaysWinnerAgg.length > 0 && todaysWinnerAgg[0].count >= 3) {
-    todaysWinner = {
-      menuItemId: String(todaysWinnerAgg[0]._id),
-      name: todaysWinnerAgg[0].name,
-      quantityToday: todaysWinnerAgg[0].count
-    };
+  for (const entry of todaysWinnerAgg) {
+    const id = String(entry._id);
+    if (entry.count >= 3 && availableItemIds.has(id) && !lowRatedItemIds.has(id)) {
+      todaysWinner = {
+        menuItemId: id,
+        name: entry.name,
+        quantityToday: entry.count
+      };
+      break;
+    }
   }
 
   const bestsellerItemIds = pastMonthTopAgg
-    .filter((entry) => entry.count >= 2)
+    .filter((entry) => {
+      const id = String(entry._id);
+      return entry.count >= 5 && availableItemIds.has(id) && !lowRatedItemIds.has(id);
+    })
+    .slice(0, 8)
     .map((entry) => String(entry._id));
 
   const result: RestaurantMenuHighlights = {
     todaysWinner,
     bestsellerItemIds,
+    topRatedItemIds,
     cachedUntil: now + 5 * 60 * 1000
   };
 
   menuHighlightsCache.set(restaurantId, result);
-  return { todaysWinner, bestsellerItemIds };
+  return { todaysWinner, bestsellerItemIds, topRatedItemIds };
 }
 
 customerRouter.get('/menu', requireCustomer, requireCustomerQr, async (req, res) => {
   const restaurantId = req.customer!.restaurantId;
   const categories = await Category.find({ restaurantId, active: true }).sort({ displayOrder: 1, name: 1 }).lean();
   const items = await MenuItem.find({ restaurantId, categoryId: { $in: categories.map((category) => category._id) } }).sort({ displayOrder: 1, name: 1 }).lean();
-  const highlights = await getMenuHighlights(String(restaurantId));
+  const availableItemIds = new Set(items.filter((i) => i.available).map((i) => String(i._id)));
+  const highlights = await getMenuHighlights(String(restaurantId), availableItemIds);
   res.json({
     categories,
     items,
     todaysWinner: highlights.todaysWinner,
-    bestsellerItemIds: highlights.bestsellerItemIds
+    bestsellerItemIds: highlights.bestsellerItemIds,
+    topRatedItemIds: highlights.topRatedItemIds
   });
 });
 
@@ -740,7 +786,7 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
 
   // Atomic upsert + retry loop for concurrent cart creation/updates on the same tab
   let savedCart: import('../models/TableCart.js').TableCartDoc | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     let cart;
     try {
       cart = await TableCart.findOneAndUpdate(
@@ -749,7 +795,7 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
         { upsert: true, returnDocument: 'after' }
       );
     } catch (err) {
-      if (err && typeof err === 'object' && 'code' in err && err.code === 11000 && attempt < 2) {
+      if (err && typeof err === 'object' && 'code' in err && err.code === 11000 && attempt < 4) {
         continue;
       }
       throw err;
@@ -789,7 +835,8 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
       savedCart = (await cart.save()) as unknown as import('../models/TableCart.js').TableCartDoc;
       break;
     } catch (err) {
-      if (err && typeof err === 'object' && 'name' in err && err.name === 'VersionError' && attempt < 2) {
+      const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+      if ((errName === 'VersionError' || errName === 'ParallelSaveError') && attempt < 4) {
         continue;
       }
       throw err;

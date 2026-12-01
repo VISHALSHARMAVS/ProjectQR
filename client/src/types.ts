@@ -17,7 +17,10 @@ export interface RestaurantInfo {
   googleReviewUrl?: string;
   autoConfirmPayments?: boolean;
   upiPaymentsEnabled?: boolean;
-  paymentGateway?: 'direct_upi' | 'razorpay' | 'cashfree' | 'custom';
+  paymentGateway?: 'direct_upi' | 'razorpay' | 'cashfree' | 'paytm' | 'custom';
+  gatewayEnvironment?: 'sandbox' | 'production';
+  gatewayWebsiteName?: string;
+  paymentCallbackUrl?: string;
   gatewayKeyId?: string;
   gatewayKeySecret?: string;
   webhookSecret?: string;
@@ -181,6 +184,7 @@ export interface OrderRecord {
   finalPaidPaise?: number;
   settledAt?: string | null;
   autoConfirmed?: boolean;
+  paymentCheckAvailable?: boolean;
   transactionReference?: string | null;
   notes: string;
   rejectionReason: string;
