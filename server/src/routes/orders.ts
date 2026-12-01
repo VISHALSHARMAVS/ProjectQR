@@ -103,20 +103,19 @@ customerOrders.post('/', async (req, res) => {
   const parsed = createOrderSchema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Check your order details.');
   const { sessionId, restaurantId, tableId, customerId } = req.customer!;
-  const duplicate = await Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey });
+  const ids = parsed.data.items.map((item) => item.menuItemId);
+  const [duplicate, table, restaurant, menuItems] = await Promise.all([
+    Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }),
+    DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })).select('_id label needsClearing active').lean(),
+    Restaurant.findOne({ _id: restaurantId, active: true }).select('_id active').lean(),
+    MenuItem.find(tenantFilter(restaurantId, { _id: { $in: ids }, available: true })).lean()
+  ]);
   if (duplicate) {
-    const table = await DiningTable.findOne({ _id: duplicate.tableId, restaurantId: duplicate.restaurantId }).select('label needsClearing');
     return res.status(200).json({ order: serializeOrder(duplicate as unknown as OrderDoc, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) }) });
   }
-  const [table, restaurant] = await Promise.all([
-    DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })),
-    Restaurant.findOne({ _id: restaurantId, active: true })
-  ]);
   if (!table) throw new AppError(403, 'TABLE_INACTIVE', 'This table is no longer accepting orders. Ask a staff member for help.');
   if (!restaurant) throw new AppError(403, 'RESTAURANT_INACTIVE', 'This restaurant is not currently accepting orders.');
 
-  const ids = parsed.data.items.map((item) => item.menuItemId);
-  const menuItems = await MenuItem.find(tenantFilter(restaurantId, { _id: { $in: ids }, available: true }));
   const itemMap = new Map(menuItems.map((item) => [String(item._id), item]));
   const unavailable = parsed.data.items.filter((item) => !itemMap.has(item.menuItemId));
   if (unavailable.length) throw new AppError(409, 'ITEM_UNAVAILABLE', 'One or more items are no longer available. Review your cart and try again.');

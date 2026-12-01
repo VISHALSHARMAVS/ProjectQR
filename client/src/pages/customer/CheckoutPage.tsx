@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
@@ -75,6 +75,7 @@ export default function CheckoutPage() {
   const queryClient = useQueryClient();
   const cartKey = `projectqr-cart:${token}`;
   useOrderSocket(true);
+  useEffect(() => { void import('./TrackingPage'); }, []);
   const [orderNotes, setOrderNotes] = useState('');
   const [message, setMessage] = useState('');
   const [idempotencyKey] = useState(createIdempotencyKey);

@@ -39,6 +39,7 @@ export default function CustomerMenuPage() {
   const cartKey = `projectqr-cart:${token}`;
   const [reviewOpen, setReviewOpen] = useState(false);
   useOrderSocket(true);
+  useEffect(() => { void import('./CheckoutPage'); }, []);
   const session = useQuery({ queryKey: ['customer-session', token], queryFn: () => api.get<CustomerSession>(`/customer/session?token=${encodeURIComponent(token)}`), retry: false });
   const [lang] = useGuestLang(session.data?.restaurant?.defaultLanguage);
   const hasValidSession = Boolean(session.data && !session.data.tableMismatch);

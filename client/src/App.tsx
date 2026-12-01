@@ -7,7 +7,6 @@ import { Loading } from './components/ui';
 const DashboardLayout = lazy(() => import('./components/DashboardLayout'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const DemoPage = lazy(() => import('./pages/DemoPage'));
-const ScanPage = lazy(() => import('./pages/customer/ScanPage'));
 const VerifyPage = lazy(() => import('./pages/customer/VerifyPage'));
 const CustomerMenuPage = lazy(() => import('./pages/customer/MenuPage'));
 const CheckoutPage = lazy(() => import('./pages/customer/CheckoutPage'));
@@ -63,7 +62,7 @@ export default function App() {
     <Route path="/login" element={<AuthPage mode="login" />} />
     <Route path="/register" element={<AuthPage mode="register" />} />
     <Route path="/forgot-password" element={<AuthPage mode="forgot" />} />
-    <Route path="/order/:token" element={<ScanPage />} />
+    <Route path="/order/:token" element={<VerifyPage />} />
     <Route path="/order/:token/verify" element={<VerifyPage />} />
     <Route path="/order/:token/menu" element={<CustomerMenuPage />} />
     <Route path="/order/:token/checkout" element={<CheckoutPage />} />
