@@ -78,7 +78,11 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
     return items.filter((item) => {
       if (selectedCategoryId !== 'ALL' && item.categoryId !== selectedCategoryId) return false;
       if (q) {
-        return item.name.toLowerCase().includes(q) || item.description?.toLowerCase().includes(q);
+        return (
+          item.name.toLowerCase().includes(q) ||
+          item.description?.toLowerCase().includes(q) ||
+          item.ean?.toLowerCase().includes(q)
+        );
       }
       return true;
     });
@@ -250,7 +254,7 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
             {/* Items Grid */}
             <div style={{ maxHeight: 340, overflowY: 'auto', display: 'grid', gap: 6, paddingRight: 4 }}>
               {filteredItems.map((item) => {
-                const isSoldOut = !item.available;
+                const isSoldOut = !item.available || item.dailyStock === 0;
                 return (
                   <div
                     key={item._id}
@@ -268,7 +272,8 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
                     <div>
                       <strong style={{ fontSize: 13, display: 'block' }}>{item.name}</strong>
                       <span className="muted" style={{ fontSize: 11 }}>
-                        {money(item.pricePaise)} {isSoldOut && '· (SOLD OUT)'}
+                        {money(item.pricePaise)}
+                        {isSoldOut ? ' · (SOLD OUT)' : typeof item.dailyStock === 'number' ? ` · (${item.dailyStock} left)` : ''}
                       </span>
                     </div>
                     <button

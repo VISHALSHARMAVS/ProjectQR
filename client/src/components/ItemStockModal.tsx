@@ -20,6 +20,8 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
+  const [editingStockId, setEditingStockId] = useState<string | null>(null);
+  const [stockDraft, setStockDraft] = useState<string>('');
   const [error, setError] = useState('');
 
   const menuQuery = useQuery({
@@ -32,20 +34,33 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
     queryFn: () => api.get<CategoriesResponse>('/categories')
   });
 
+  const syncItemInCache = (updated: MenuItem) => {
+    queryClient.setQueryData<MenuResponse>(['staff-menu-items'], (old) => {
+      if (!old) return old;
+      return {
+        items: old.items.map((i) => (i._id === updated._id ? { ...i, available: updated.available, dailyStock: updated.dailyStock ?? null } : i))
+      };
+    });
+    void queryClient.invalidateQueries({ queryKey: ['staff-menu'] });
+    void queryClient.invalidateQueries({ queryKey: ['customer-menu'] });
+  };
+
   const toggleAvailability = useMutation({
     mutationFn: ({ id, available }: { id: string; available: boolean }) =>
       api.patch<{ item: MenuItem }>(`/menu/${id}/availability`, { available }),
-    onSuccess: (data) => {
-      queryClient.setQueryData<MenuResponse>(['staff-menu-items'], (old) => {
-        if (!old) return old;
-        return {
-          items: old.items.map((i) => (i._id === data.item._id ? { ...i, available: data.item.available } : i))
-        };
-      });
-      void queryClient.invalidateQueries({ queryKey: ['staff-menu'] });
-      void queryClient.invalidateQueries({ queryKey: ['customer-menu'] });
-    },
+    onSuccess: (data) => syncItemInCache(data.item),
     onError: (cause) => setError(cause instanceof ApiError ? cause.message : 'Could not update item availability.')
+  });
+
+  const updateStock = useMutation({
+    mutationFn: ({ id, dailyStock }: { id: string; dailyStock: number | null }) =>
+      api.patch<{ item: MenuItem }>(`/menu/${id}/stock`, { dailyStock }),
+    onSuccess: (data) => {
+      setEditingStockId(null);
+      setStockDraft('');
+      syncItemInCache(data.item);
+    },
+    onError: (cause) => setError(cause instanceof ApiError ? cause.message : 'Could not update daily stock.')
   });
 
   const items = useMemo(() => menuQuery.data?.items ?? [], [menuQuery.data?.items]);
@@ -162,8 +177,11 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
       ) : (
         <div style={{ display: 'grid', gap: 8, maxHeight: 380, overflowY: 'auto', paddingRight: 4 }}>
           {filteredItems.map((item) => {
-            const isSoldOut = !item.available;
-            const isPending = toggleAvailability.isPending && toggleAvailability.variables?.id === item._id;
+            const hasStockLimit = typeof item.dailyStock === 'number';
+            const isSoldOut = !item.available || item.dailyStock === 0;
+            const isToggling = toggleAvailability.isPending && toggleAvailability.variables?.id === item._id;
+            const isUpdatingStock = updateStock.isPending && updateStock.variables?.id === item._id;
+            const isEditingThis = editingStockId === item._id;
 
             return (
               <div
@@ -172,6 +190,8 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
                   padding: '10px 14px',
                   borderRadius: 10,
                   background: isSoldOut ? 'var(--soft-orange)' : 'var(--paper)',
@@ -179,39 +199,145 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
                   transition: 'background 0.15s ease'
                 }}
               >
-                <div style={{ flex: 1, paddingRight: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ flex: '1 1 200px', paddingRight: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: 14, color: isSoldOut ? 'var(--orange)' : 'var(--ink)' }}>
                       {item.name}
                     </strong>
-                    {isSoldOut && (
+                    {isSoldOut ? (
                       <span className="pill orange" style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px' }}>
                         SOLD OUT
                       </span>
-                    )}
+                    ) : hasStockLimit ? (
+                      <span
+                        className={`pill ${item.dailyStock! <= 5 ? 'orange' : 'green'}`}
+                        style={{ fontSize: 10, fontWeight: 750, padding: '1px 6px' }}
+                      >
+                        {item.dailyStock} left
+                      </span>
+                    ) : null}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                     {categoryMap.get(item.categoryId) || 'Item'} · {money(item.pricePaise)}
+                    {!hasStockLimit && ' · Unlimited'}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className={`btn small ${isSoldOut ? 'secondary' : ''}`}
-                  style={{
-                    minWidth: 100,
-                    fontWeight: 750,
-                    fontSize: 12,
-                    background: isSoldOut ? 'var(--red)' : 'var(--green)',
-                    borderColor: 'transparent',
-                    color: 'white',
-                    boxShadow: isSoldOut ? '0 2px 6px rgba(239, 68, 68, 0.25)' : '0 2px 6px rgba(22, 163, 74, 0.25)'
-                  }}
-                  disabled={isPending}
-                  onClick={() => toggleAvailability.mutate({ id: item._id, available: isSoldOut })}
-                >
-                  {isPending ? 'Updating…' : isSoldOut ? '✕ Sold Out' : '✓ In Stock'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {isEditingThis ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const parsed = stockDraft.trim() === '' ? null : Math.max(0, Math.floor(Number(stockDraft)));
+                        if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0)) return;
+                        updateStock.mutate({ id: item._id, dailyStock: parsed });
+                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+                    >
+                      <input
+                        type="number"
+                        min="0"
+                        max="100000"
+                        step="1"
+                        className="input"
+                        value={stockDraft}
+                        onChange={(e) => setStockDraft(e.target.value)}
+                        placeholder="∞"
+                        style={{ width: 68, padding: '4px 8px', fontSize: 12, height: 30 }}
+                        autoFocus
+                      />
+                      <button type="submit" className="btn small" style={{ height: 30, padding: '0 8px', fontSize: 11 }} disabled={isUpdatingStock}>
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        style={{ height: 30, padding: '0 6px', fontSize: 11 }}
+                        onClick={() => {
+                          setEditingStockId(null);
+                          setStockDraft('');
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </form>
+                  ) : hasStockLimit ? (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, border: '1px solid var(--line)', borderRadius: 8, padding: 2, background: 'var(--paper-elevated)' }}>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        style={{ minWidth: 24, height: 24, padding: 0, fontSize: 13 }}
+                        disabled={isUpdatingStock || (item.dailyStock ?? 0) <= 0}
+                        title="Decrease stock by 1"
+                        onClick={() => updateStock.mutate({ id: item._id, dailyStock: Math.max(0, (item.dailyStock ?? 0) - 1) })}
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        style={{ minWidth: 34, height: 24, padding: '0 6px', fontSize: 12, fontWeight: 750 }}
+                        title="Click to enter exact daily stock"
+                        onClick={() => {
+                          setEditingStockId(item._id);
+                          setStockDraft(String(item.dailyStock ?? 0));
+                        }}
+                      >
+                        {item.dailyStock}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        style={{ minWidth: 24, height: 24, padding: 0, fontSize: 13 }}
+                        disabled={isUpdatingStock}
+                        title="Increase stock by 1"
+                        onClick={() => updateStock.mutate({ id: item._id, dailyStock: (item.dailyStock ?? 0) + 1 })}
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        style={{ minWidth: 24, height: 24, padding: '0 4px', fontSize: 11, color: 'var(--muted)' }}
+                        disabled={isUpdatingStock}
+                        title="Remove daily limit (set Unlimited)"
+                        onClick={() => updateStock.mutate({ id: item._id, dailyStock: null })}
+                      >
+                        ∞
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn secondary small"
+                      style={{ height: 30, padding: '0 9px', fontSize: 11 }}
+                      onClick={() => {
+                        setEditingStockId(item._id);
+                        setStockDraft('20');
+                      }}
+                    >
+                      Set count
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`btn small ${isSoldOut ? 'secondary' : ''}`}
+                    style={{
+                      minWidth: 96,
+                      fontWeight: 750,
+                      fontSize: 12,
+                      background: isSoldOut ? 'var(--red)' : 'var(--green)',
+                      borderColor: 'transparent',
+                      color: 'white',
+                      boxShadow: isSoldOut ? '0 2px 6px rgba(239, 68, 68, 0.25)' : '0 2px 6px rgba(22, 163, 74, 0.25)'
+                    }}
+                    disabled={isToggling || isUpdatingStock}
+                    onClick={() => toggleAvailability.mutate({ id: item._id, available: isSoldOut })}
+                  >
+                    {isToggling ? 'Updating…' : isSoldOut ? '✕ Sold Out' : '✓ In Stock'}
+                  </button>
+                </div>
               </div>
             );
           })}

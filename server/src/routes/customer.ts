@@ -771,6 +771,9 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
     MenuItem.findOne({ _id: parsed.data.menuItemId, restaurantId: req.customer!.restaurantId, available: true })
   ]);
   if (!menuItem) throw new AppError(409, 'ITEM_UNAVAILABLE', 'This menu item is currently unavailable.');
+  if (parsed.data.quantity > 0 && menuItem.dailyStock !== null && menuItem.dailyStock !== undefined && parsed.data.quantity > menuItem.dailyStock) {
+    throw new AppError(409, 'INSUFFICIENT_STOCK', `Only ${menuItem.dailyStock} left for ${menuItem.name}.`);
+  }
 
   const tabId = req.customer!.tabId || 'main';
   const cleanNotes = sanitizePlainText(parsed.data.notes);

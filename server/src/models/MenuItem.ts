@@ -18,6 +18,8 @@ const itemTranslationSchema = new Schema({
 const menuItemSchema = new Schema({
   restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
   categoryId: { type: Schema.Types.ObjectId, ref: 'Category', required: true, index: true },
+  masterItemId: { type: Schema.Types.ObjectId, ref: 'MasterMenuItem', default: null },
+  ean: { type: String, trim: true, uppercase: true, maxlength: 32, default: '' },
   name: { type: String, required: true, trim: true, maxlength: 120 },
   description: { type: String, trim: true, maxlength: 500, default: '' },
   translations: {
@@ -32,6 +34,16 @@ const menuItemSchema = new Schema({
   addons: { type: [addonOptionSchema], default: [] },
   imageUrl: { type: String, trim: true, maxlength: 2048, default: '' },
   available: { type: Boolean, default: true },
+  dailyStock: {
+    type: Number,
+    min: 0,
+    max: 100000,
+    default: null,
+    validate: {
+      validator: (value: number | null) => value === null || Number.isSafeInteger(value),
+      message: 'Daily stock must be a whole number or null.'
+    }
+  },
   dietary: { type: String, enum: ['VEG', 'NON_VEG', 'EGG'], default: 'VEG' },
   preparationMinutes: { type: Number, min: 1, max: 600, default: null },
   displayOrder: { type: Number, min: 0, default: 0 },
@@ -39,6 +51,7 @@ const menuItemSchema = new Schema({
   isChefSpecial: { type: Boolean, default: false }
 }, { timestamps: true });
 menuItemSchema.index({ restaurantId: 1, categoryId: 1, available: 1, displayOrder: 1 });
+menuItemSchema.index({ restaurantId: 1, ean: 1 });
 
 export interface MenuItemVariant { name: string; pricePaise: number }
 export interface MenuItemAddon { name: string; pricePaise: number }
@@ -50,6 +63,8 @@ export interface MenuItemDoc {
   _id: Types.ObjectId;
   restaurantId: Types.ObjectId;
   categoryId: Types.ObjectId;
+  masterItemId?: Types.ObjectId | null;
+  ean?: string;
   name: string;
   description: string;
   translations?: MenuItemTranslations;
@@ -58,6 +73,7 @@ export interface MenuItemDoc {
   addons: MenuItemAddon[];
   imageUrl: string;
   available: boolean;
+  dailyStock: number | null;
   dietary?: 'VEG' | 'NON_VEG' | 'EGG';
   preparationMinutes: number | null;
   displayOrder: number;

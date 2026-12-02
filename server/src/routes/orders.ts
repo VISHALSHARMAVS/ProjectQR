@@ -12,6 +12,8 @@ import { TableCart } from '../models/TableCart.js';
 import { PaytmAdapter, resolvePaymentAdapter } from '../services/paymentAdapters.js';
 import { AppError } from '../utils/errors.js';
 import { calculateSubtotal, nextOrderStatus, resolveMenuItemLinePricing } from '../utils/orderRules.js';
+import { decrementOrderStock, rollbackOrderStock } from '../utils/stockControl.js';
+import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 
@@ -130,6 +132,7 @@ customerOrders.post('/', async (req, res) => {
 
     return {
       menuItemId: menuItem._id,
+      ean: menuItem.ean || '',
       name: menuItem.name,
       unitPricePaise,
       quantity: requested.quantity,
@@ -147,6 +150,14 @@ customerOrders.post('/', async (req, res) => {
       : [];
   });
   if (priceChanges.length) throw new AppError(409, 'PRICE_CHANGED', 'Some prices changed. Review your cart before placing the order.');
+
+  const decrementedStock = await decrementOrderStock({
+    restaurantId,
+    items: parsed.data.items,
+    menuItemMap: itemMap as Map<string, { _id: import('mongoose').Types.ObjectId; name: string; dailyStock: number | null }>,
+    socket: orderSocket
+  });
+
   const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
   const tabId = req.customer!.tabId || 'main';
   const tabLabel = req.customer!.tabLabel || 'Main Table';
@@ -166,6 +177,7 @@ customerOrders.post('/', async (req, res) => {
   try {
     await order.save();
   } catch (error) {
+    await rollbackOrderStock(restaurantId, decrementedStock, orderSocket);
     const duplicateError = error && typeof error === 'object' && 'code' in error && error.code === 11000;
     if (!duplicateError) throw error;
     const existing = await Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey });
@@ -173,6 +185,12 @@ customerOrders.post('/', async (req, res) => {
     return res.status(200).json({ order: serializeOrder(existing as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) }) });
   }
   const response = serializeOrder(order as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) });
+  void recordMasterOrders(
+    parsed.data.items.map((requested) => ({
+      masterItemId: itemMap.get(requested.menuItemId)?.masterItemId ?? null,
+      quantity: requested.quantity
+    }))
+  );
   await TableCart.findOneAndUpdate({ tableId, tabId, restaurantId }, { $set: { items: [] } });
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   orderSocket?.to(`customer:${sessionId}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
@@ -342,6 +360,7 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
 
     return {
       menuItemId: menuItem._id,
+      ean: menuItem.ean || '',
       name: menuItem.name,
       unitPricePaise,
       quantity: requested.quantity,
@@ -350,6 +369,13 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
       notes: requested.notes,
       subtotalPaise: unitPricePaise * requested.quantity
     };
+  });
+
+  const decrementedStock = await decrementOrderStock({
+    restaurantId,
+    items: parsed.data.items,
+    menuItemMap: itemMap as unknown as Map<string, { _id: import('mongoose').Types.ObjectId; name: string; dailyStock: number | null }>,
+    socket: orderSocket
   });
 
   const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
@@ -371,8 +397,19 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     ]
   });
 
-  await order.save();
+  try {
+    await order.save();
+  } catch (error) {
+    await rollbackOrderStock(restaurantId, decrementedStock, orderSocket);
+    throw error;
+  }
   const response = serializeOrder(order as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) });
+  void recordMasterOrders(
+    parsed.data.items.map((requested) => ({
+      masterItemId: itemMap.get(requested.menuItemId)?.masterItemId ?? null,
+      quantity: requested.quantity
+    }))
+  );
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   orderSocket?.to(`table:${table._id}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });

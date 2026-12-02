@@ -687,9 +687,12 @@ export default function CustomerMenuPage() {
               const isBestseller = Boolean(item.isBestseller || bestsellerItemIds.includes(item._id));
               const isTopRated = topRatedItemIds.includes(item._id);
               const isSpecial = Boolean(item.isChefSpecial);
+              const isSoldOut = !item.available || item.dailyStock === 0;
+              const lowStock = !isSoldOut && typeof item.dailyStock === 'number' && item.dailyStock > 0 && item.dailyStock <= 5;
+              const atStockLimit = typeof item.dailyStock === 'number' && qty >= item.dailyStock;
 
               return (
-                <article className={`swiggy-card ${item.available ? '' : 'is-sold-out'}`} key={item._id}>
+                <article className={`swiggy-card ${isSoldOut ? 'is-sold-out' : ''}`} key={item._id}>
                   <div className="swiggy-card-info">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <DietaryBadge type={item.dietary || 'VEG'} />
@@ -708,6 +711,11 @@ export default function CustomerMenuPage() {
                           Chef’s Special
                         </span>
                       ) : null}
+                      {lowStock && (
+                        <span className="swiggy-social-badge" style={{ background: 'var(--soft-orange)', color: 'var(--orange)', border: '1px solid var(--orange)', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }}>
+                          Only {item.dailyStock} left
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="swiggy-dish-title">{localizeText(item.name, item.translations, lang, 'name')}</h3>
@@ -735,7 +743,7 @@ export default function CustomerMenuPage() {
                     </div>
 
                     <div className="swiggy-btn-anchor">
-                      {!item.available ? (
+                      {isSoldOut ? (
                         <span className="swiggy-sold-out-pill">Sold out</span>
                       ) : qty === 0 ? (
                         <>
@@ -764,6 +772,8 @@ export default function CustomerMenuPage() {
                             <button
                               type="button"
                               aria-label={`Increase ${item.name}`}
+                              disabled={atStockLimit}
+                              title={atStockLimit ? `Only ${item.dailyStock} left` : undefined}
                               onClick={() => addItemDirect(item)}
                             >
                               +

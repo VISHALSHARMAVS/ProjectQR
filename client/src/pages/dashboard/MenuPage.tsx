@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { money, paiseFromRupees } from '../../lib/format';
+import { MasterCatalogModal } from '../../components/MasterCatalogModal';
 import { DietaryBadge, EmptyState, ErrorPanel, Loading, Modal } from '../../components/ui';
-import type { Category, DietaryType, MenuItem, MenuItemAddon, MenuItemVariant } from '../../types';
+import type { Category, DietaryType, MasterMenuItem, MenuItem, MenuItemAddon, MenuItemVariant } from '../../types';
 
 interface MenuPayload { items: MenuItem[] }
 interface CategoryPayload { categories: Category[] }
@@ -12,6 +13,7 @@ interface ItemResponse { item: MenuItem }
 
 interface FormState {
   categoryId: string;
+  ean: string;
   name: string;
   description: string;
   price: string;
@@ -19,6 +21,7 @@ interface FormState {
   addons: { name: string; price: string }[];
   imageUrl: string;
   available: boolean;
+  dailyStock: string;
   dietary: DietaryType;
   preparationMinutes: string;
   displayOrder: string;
@@ -32,6 +35,7 @@ interface FormState {
 
 const blank: FormState = {
   categoryId: '',
+  ean: '',
   name: '',
   description: '',
   price: '',
@@ -39,6 +43,7 @@ const blank: FormState = {
   addons: [],
   imageUrl: '',
   available: true,
+  dailyStock: '',
   dietary: 'VEG',
   preparationMinutes: '',
   displayOrder: '0',
@@ -56,6 +61,10 @@ export default function MenuPage() {
   const categoriesQuery = useQuery({ queryKey: ['staff-categories'], queryFn: () => api.get<CategoryPayload>('/categories') });
   const [editing, setEditing] = useState<MenuItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [masterModalOpen, setMasterModalOpen] = useState(false);
+  const [importNotice, setImportNotice] = useState('');
+  const [eanLookupMsg, setEanLookupMsg] = useState('');
+  const [eanLookupLoading, setEanLookupLoading] = useState(false);
   const [form, setForm] = useState<FormState>(blank);
   const [image, setImage] = useState<File | null>(null);
   const [error, setError] = useState('');
@@ -92,6 +101,7 @@ export default function MenuPage() {
 
       const body = {
         categoryId: form.categoryId,
+        ean: form.ean.trim().toUpperCase(),
         name: form.name.trim(),
         description: form.description.trim(),
         pricePaise,
@@ -99,6 +109,7 @@ export default function MenuPage() {
         addons: parsedAddons,
         imageUrl: form.imageUrl.trim(),
         available: form.available,
+        dailyStock: form.dailyStock.trim() === '' ? null : Math.max(0, Math.floor(Number(form.dailyStock))),
         dietary: form.dietary,
         preparationMinutes: form.preparationMinutes ? Number(form.preparationMinutes) : null,
         displayOrder: Number(form.displayOrder || 0),
@@ -144,9 +155,11 @@ export default function MenuPage() {
     setEditing(item ?? null);
     setImage(null);
     setError('');
+    setEanLookupMsg('');
     if (item) {
       setForm({
         categoryId: item.categoryId,
+        ean: item.ean ?? '',
         name: item.name,
         description: item.description,
         price: (item.pricePaise / 100).toFixed(2),
@@ -154,6 +167,7 @@ export default function MenuPage() {
         addons: (item.addons || []).map((a) => ({ name: a.name, price: (a.pricePaise / 100).toFixed(2) })),
         imageUrl: item.imageUrl,
         available: item.available,
+        dailyStock: item.dailyStock !== null && item.dailyStock !== undefined ? String(item.dailyStock) : '',
         dietary: item.dietary ?? 'VEG',
         preparationMinutes: item.preparationMinutes ? String(item.preparationMinutes) : '',
         displayOrder: String(item.displayOrder),
@@ -206,23 +220,69 @@ export default function MenuPage() {
     });
   };
 
+  const lookupEan = async () => {
+    const code = form.ean.trim().toUpperCase();
+    if (code.length < 2) {
+      setEanLookupMsg('Enter at least 2 characters to look up a Dish Identification Number.');
+      return;
+    }
+    setEanLookupLoading(true);
+    setEanLookupMsg('');
+    try {
+      const res = await api.get<{ source: 'restaurant' | 'master'; menuItem: MenuItem | null; masterItem: MasterMenuItem | null }>(`/master-menu/ean/${encodeURIComponent(code)}`);
+      if (res.source === 'restaurant' && res.menuItem) {
+        setEanLookupMsg(`Already in your menu as "${res.menuItem.name}".`);
+      } else if (res.masterItem) {
+        const m = res.masterItem;
+        const matchedCat = activeCategories.find((c) => c.name.trim().toLowerCase() === m.defaultCategoryName.trim().toLowerCase());
+        setForm((curr) => ({
+          ...curr,
+          ean: m.ean,
+          name: m.name,
+          description: m.description || curr.description,
+          price: (m.suggestedPricePaise / 100).toFixed(2),
+          dietary: m.dietary,
+          preparationMinutes: m.preparationMinutes ? String(m.preparationMinutes) : curr.preparationMinutes,
+          categoryId: matchedCat?._id ?? curr.categoryId,
+          hiName: m.translations?.hi?.name ?? curr.hiName,
+          mrName: m.translations?.mr?.name ?? curr.mrName
+        }));
+        setEanLookupMsg(`Pre-filled from Master Catalog: ${m.name}`);
+      }
+    } catch (cause) {
+      setEanLookupMsg(cause instanceof ApiError ? cause.message : 'Dish Identification Number lookup failed.');
+    } finally {
+      setEanLookupLoading(false);
+    }
+  };
+
   return (
     <>
       <div className="heading-row">
         <div>
           <span className="eyebrow">What guests can order</span>
           <h1>Menu items</h1>
-          <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Manage names, portions, add-ons, photos and availability.</p>
+          <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Manage names, Dish Identification Numbers, portions, add-ons, photos and availability.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link className="btn secondary" to="/dashboard/categories">
             📂 Categories
           </Link>
+          <button type="button" className="btn secondary" onClick={() => setMasterModalOpen(true)}>
+            📚 Import from Master Menu
+          </button>
           <button className="btn" onClick={() => openEdit()} disabled={!activeCategories.length}>
             ➕ Add menu item
           </button>
         </div>
       </div>
+
+      {importNotice && (
+        <div className="notice" style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>{importNotice}</span>
+          <button type="button" className="btn ghost small" onClick={() => setImportNotice('')}>✕</button>
+        </div>
+      )}
 
       {!activeCategories.length && (
         <div className="notice" style={{ marginBottom: 14 }}>
@@ -285,7 +345,7 @@ export default function MenuPage() {
       {(() => {
         const q = searchQuery.trim().toLowerCase();
         const filteredItems = items.filter((item) => {
-          if (q && !item.name.toLowerCase().includes(q) && !item.description.toLowerCase().includes(q)) return false;
+          if (q && !item.name.toLowerCase().includes(q) && !item.description.toLowerCase().includes(q) && !(item.ean?.toLowerCase().includes(q) ?? false)) return false;
           if (categoryFilter !== 'ALL' && item.categoryId !== categoryFilter) return false;
           if (dietaryFilter !== 'ALL' && (item.dietary || 'VEG') !== dietaryFilter) return false;
           return true;
@@ -342,6 +402,7 @@ export default function MenuPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <DietaryBadge type={item.dietary} />
                           <strong>{item.name}</strong>
+                          {item.ean && <span className="pill gray" style={{ fontSize: 10, fontFamily: 'monospace', padding: '1px 6px' }}>{item.ean}</span>}
                           {item.isBestseller && <span className="pill orange" style={{ fontSize: 10, padding: '1px 6px' }}>Bestseller</span>}
                           {item.isChefSpecial && <span className="pill green" style={{ fontSize: 10, padding: '1px 6px' }}>Chef’s Special</span>}
                         </div>
@@ -374,15 +435,22 @@ export default function MenuPage() {
                     )}
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className={`stock-toggle-btn ${item.available ? 'in-stock' : 'sold-out'}`}
-                      onClick={() => toggleAvailability.mutate(item)}
-                      disabled={toggleAvailability.isPending}
-                      title={item.available ? 'Click to mark as Sold Out' : 'Click to mark as In Stock'}
-                    >
-                      <span className="stock-dot" />{item.available ? 'In Stock' : 'Sold Out'}
-                    </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                      <button
+                        type="button"
+                        className={`stock-toggle-btn ${item.available && item.dailyStock !== 0 ? 'in-stock' : 'sold-out'}`}
+                        onClick={() => toggleAvailability.mutate(item)}
+                        disabled={toggleAvailability.isPending}
+                        title={item.available ? 'Click to mark as Sold Out' : 'Click to mark as In Stock'}
+                      >
+                        <span className="stock-dot" />{item.available && item.dailyStock !== 0 ? 'In Stock' : 'Sold Out'}
+                      </button>
+                      {typeof item.dailyStock === 'number' && (
+                        <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>
+                          {item.dailyStock} left today
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td>{item.preparationMinutes ? `${item.preparationMinutes} min` : '—'}</td>
                   <td>
@@ -414,6 +482,45 @@ export default function MenuPage() {
           width={640}
         >
           <form className="form-grid" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+            {(() => {
+              const eanLocked = Boolean(editing?.ean);
+              return (
+                <div className="field">
+                  <label htmlFor="item-ean">
+                    Dish Identification Number{' '}
+                    <span className="muted">
+                      {eanLocked ? '(Locked — cannot be changed)' : '(optional — e.g. MS1001 or packaged barcode)'}
+                    </span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      id="item-ean"
+                      className="input"
+                      maxLength={32}
+                      disabled={eanLocked}
+                      value={form.ean}
+                      onChange={(event) => update('ean', event.target.value.toUpperCase())}
+                      placeholder="e.g. MS1001 or 8901764012273"
+                      style={{ fontFamily: 'monospace', flex: 1, opacity: eanLocked ? 0.7 : 1 }}
+                    />
+                    {!eanLocked && (
+                      <button
+                        type="button"
+                        className="btn secondary small"
+                        disabled={eanLookupLoading || form.ean.trim().length < 2}
+                        onClick={() => void lookupEan()}
+                      >
+                        {eanLookupLoading ? 'Looking up…' : 'Lookup Dish ID'}
+                      </button>
+                    )}
+                  </div>
+                  {eanLookupMsg && (
+                    <small className="muted" style={{ display: 'block', marginTop: 4 }}>{eanLookupMsg}</small>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="field">
               <label htmlFor="item-name">Item name</label>
               <input id="item-name" className="input" required maxLength={120} value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="e.g. Butter Chicken / Paneer Tikka" />
@@ -536,6 +643,10 @@ export default function MenuPage() {
                 <label htmlFor="item-order">Menu position <span className="muted">(1 = top)</span></label>
                 <input id="item-order" className="input" type="number" min="0" value={form.displayOrder} onChange={(event) => update('displayOrder', event.target.value)} />
               </div>
+              <div className="field" style={{ flex: '1 1 140px' }}>
+                <label htmlFor="item-daily-stock">Daily stock limit <span className="muted">(blank = ∞)</span></label>
+                <input id="item-daily-stock" className="input" type="number" min="0" max="100000" step="1" value={form.dailyStock} onChange={(event) => update('dailyStock', event.target.value)} placeholder="Unlimited" />
+              </div>
             </div>
 
             <label style={{ display: 'flex', gap: 9, alignItems: 'center', fontSize: 13 }}>
@@ -586,6 +697,15 @@ export default function MenuPage() {
             </button>
           </form>
         </Modal>
+      )}
+
+      {masterModalOpen && (
+        <MasterCatalogModal
+          onClose={() => setMasterModalOpen(false)}
+          onImported={(summary) => {
+            setImportNotice(`Imported ${summary.importedCount} dish${summary.importedCount === 1 ? '' : 'es'} from Master Catalog${summary.createdCategoriesCount > 0 ? ` (${summary.createdCategoriesCount} new categor${summary.createdCategoriesCount === 1 ? 'y' : 'ies'} created)` : ''}.`);
+          }}
+        />
       )}
 
       {deleteItem && (

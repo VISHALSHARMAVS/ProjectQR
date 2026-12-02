@@ -5,6 +5,7 @@ export type OrderStatus = typeof orderStatuses[number];
 
 const orderItemSchema = new Schema({
   menuItemId: { type: Schema.Types.ObjectId, ref: 'MenuItem', required: true },
+  ean: { type: String, trim: true, uppercase: true, maxlength: 32, default: '' },
   name: { type: String, required: true },
   unitPricePaise: { type: Number, required: true, min: 0 },
   quantity: { type: Number, required: true, min: 1, max: 50 },
@@ -66,6 +67,7 @@ orderSchema.index(
 
 export interface OrderItemSnapshot {
   menuItemId: Types.ObjectId;
+  ean?: string;
   name: string;
   unitPricePaise: number;
   quantity: number;

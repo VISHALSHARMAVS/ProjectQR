@@ -12,6 +12,7 @@
     "lint": "eslint src",
     "test": "vitest run",
     "seed": "tsx src/seed.ts",
+    "seed:master": "tsx src/seedMasterCatalog.ts",
     "admin:init": "tsx src/adminInit.ts",
     "admin:local": "tsx src/adminServer.ts",
     "loadtest": "tsx src/loadtest.ts"

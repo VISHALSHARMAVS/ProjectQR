@@ -71,6 +71,29 @@ export interface Category {
   translations?: EntityTranslations;
 }
 
+export interface MasterMenuItem {
+  _id: string;
+  ean: string;
+  name: string;
+  description: string;
+  defaultCategoryName: string;
+  dietary: DietaryType;
+  suggestedPricePaise: number;
+  defaultVariants?: MenuItemVariant[];
+  defaultAddons?: MenuItemAddon[];
+  preparationMinutes: number | null;
+  cuisineTags: string[];
+  isPackagedGood: boolean;
+  jainAvailable?: boolean;
+  importCount?: number;
+  orderCount?: number;
+  avgAdoptedPricePaise?: number;
+  popularityScore?: number;
+  imageUrl: string;
+  translations?: EntityTranslations;
+  alreadyInMenu?: boolean;
+}
+
 export type DietaryType = 'VEG' | 'NON_VEG' | 'EGG';
 
 export interface MenuItemVariant {
@@ -86,6 +109,8 @@ export interface MenuItemAddon {
 export interface MenuItem {
   _id: string;
   categoryId: string;
+  masterItemId?: string | null;
+  ean?: string;
   name: string;
   description: string;
   pricePaise: number;
@@ -93,12 +118,36 @@ export interface MenuItem {
   addons?: MenuItemAddon[];
   imageUrl: string;
   available: boolean;
+  dailyStock?: number | null;
   dietary?: DietaryType;
   preparationMinutes: number | null;
   displayOrder: number;
   isBestseller?: boolean;
   isChefSpecial?: boolean;
   translations?: EntityTranslations;
+}
+
+export interface MasterMenuItem {
+  _id: string;
+  ean: string;
+  name: string;
+  description: string;
+  defaultCategoryName: string;
+  dietary: DietaryType;
+  suggestedPricePaise: number;
+  defaultVariants?: MenuItemVariant[];
+  defaultAddons?: MenuItemAddon[];
+  preparationMinutes: number | null;
+  cuisineTags: string[];
+  isPackagedGood: boolean;
+  jainAvailable?: boolean;
+  importCount?: number;
+  orderCount?: number;
+  avgAdoptedPricePaise?: number;
+  popularityScore?: number;
+  imageUrl: string;
+  translations?: EntityTranslations;
+  alreadyInMenu?: boolean;
 }
 
 export interface TableRecord {
