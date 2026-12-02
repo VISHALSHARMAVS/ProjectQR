@@ -269,7 +269,9 @@ export async function parseSpreadsheetMenu(buffer: Buffer, ext: '.csv' | '.xlsx'
   return rows;
 }
 
-const PDF_NOISE_REGEX = /\b(call\b|reception|contact\s*us|feel free|phone|mob(?:ile)?|whatsapp|tel:|enquiry|reservation|follow us|address|timings?|gstin|fssai|thank\s*you|terms\s*&?\s*conditions|taxes\s*extra|govt\.?\s*taxes|page\s*\d+|dine\s*in\s*rate|room\s*service|unlimited\s*buffets?|all\s*food\s*cooked|rates\s*are\s*subjected|order\s*once\s*placed|pacel\s*container|parcel\s*container|please\s*consider|please\s*visit\s*again|explore\s*with\s*ease|scan\s*to\s*connect|hotel\s*wifi|sight-seeing|brochure|in\s*house|restaurant\s*of|twitter|facebook|instagram|as\s*per\s*availability)\b|(\+91|@|www\.|https?:\/\/|\b\d{5}[-\s]?\d{5}\b)/i;
+const PDF_NOISE_REGEX = /\b(call\b|reception|contact\s*us|feel free|phone|mob(?:ile)?|whatsapp|tel:|enquiry|reservation|follow us|address|timings?|gstin|fssai|thank\s*you|terms\s*&?\s*conditions|taxes\s*extra|govt\.?\s*taxes|page\s*\d+|dine\s*in\s*rate|room\s*service|unlimited\s*buffets?|all\s*food\s*cooked|rates\s*are\s*subjected|order\s*once\s*placed|pacel\s*container|parcel\s*container|please\s*consider|please\s*visit\s*again|explore\s*with\s*ease|scan\s*to\s*connect|hotel\s*wifi|sight-seeing|brochure|in\s*house|restaurant\s*of|twitter|facebook|instagram)\b|(\+91|@|www\.|https?:\/\/|\b\d{5}[-\s]?\d{5}\b)/i;
+const BUFFET_NOISE_REGEX = /^(\d+\s+(hot\s+items?|fruit|soup|starter|paneer|seasonal|dal|rice|sweet)\b|breakfast$|lunch$|hi-?tea$|dinner$|khari$|biscuit$|mix\s+of\s+tandoori|kulcha\s+naan|papad\s+pickle\s+salad$|in\s+gravy\s+1\s+seasonal|gravy\s+1\s+dal|1\s+rice\s+preparation|tandoori\s+wheat\s+roti$)/i;
+const UNPRICED_SECTION_REGEX = /\bas\s*per\s*availability\b/i;
 const DISH_65_ONLY_REGEX = /\b(gobi|paneer|chicken|mushroom|aloo|baby\s*corn|veg|egg|soya|fish|prawns?)\s+65$/i;
 const DISH_DETAIL_HINTS = /\b(with|gravy|dry|masala|curry|fry|roast|chilly|chilli|manchurian|tikka|tandoori|biryani|dosa|idli|paneer|mushroom|gobi|chicken|mutton|soup|naan|roti|paratha|rice|noodles|sandwich|pakoda|bhature|papad|raita|salad|lassi|tea|coffee|65)\b|\//i;
 const CATEGORY_HINT_REGEX = /\b(south\s*indian|north\s*indian|extras|snacks?|pantry|soft\s*drinks?|hot\s*beverages?|cold\s*beverages?|beverages?|soups?|tandoor\s*starters?|indian\s*starters?|chinese\s*starters?|salads?|raita|papad|indian\s*breads?|breads?|dal|main\s*course|basmati|rice\s*&\s*noodles|chinese\s*rice|deserts?\s*&\s*shakes|desserts?|shakes?|combos?|thali)\b/i;
@@ -306,6 +308,7 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
   let nextCategory: string | null = null;
   let pendingDishes: string[] = [];
   let pendingPrices: number[] = [];
+  let skipUnpricedSection = false;
 
   const standalonePriceRegex = /^(?:₹|rs\.?|inr)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?:\s*[\/|]\s*(?:₹|rs\.?|inr)?\s*\d{1,5}(?:\.\d{1,2})?\s*(?:\/-)?)?$/i;
   const sameLinePriceRegex = /^(.+?)\s+(?:₹|rs\.?|inr)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?:\s*[\/|]\s*(?:₹|rs\.?|inr)?\s*\d{1,5}(?:\.\d{1,2})?\s*(?:\/-)?)?$/i;
@@ -353,7 +356,24 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
   while (i < lines.length && rows.length < 500) {
     const line = lines[i]!;
 
-    if (PDF_NOISE_REGEX.test(line)) {
+    if (PDF_NOISE_REGEX.test(line) || BUFFET_NOISE_REGEX.test(line)) {
+      i += 1;
+      continue;
+    }
+
+    if (UNPRICED_SECTION_REGEX.test(line)) {
+      skipUnpricedSection = true;
+      pendingDishes = [];
+      i += 1;
+      continue;
+    }
+
+    if (skipUnpricedSection) {
+      if (isCategoryHeading(line)) {
+        skipUnpricedSection = false;
+        currentCategory = line.replace(/[:\-–—]+$/, '').trim().slice(0, 80) || currentCategory;
+        nextCategory = null;
+      }
       i += 1;
       continue;
     }

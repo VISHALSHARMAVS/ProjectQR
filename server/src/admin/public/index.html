@@ -118,7 +118,13 @@
               <button id="ingest-analyze-btn" class="button" type="submit">Analyze &amp; Deduplicate</button>
             </form>
             <div id="ingest-results" class="hidden" style="margin-top: 14px;">
-              <div id="ingest-summary" class="muted" style="margin-bottom: 10px; font-weight: 600;"></div>
+              <div id="ingest-summary" class="muted" style="margin-bottom: 8px; font-weight: 600;"></div>
+              <div id="ingest-filter-bar" class="row" style="gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+                <button type="button" class="button small" data-ingest-filter="ALL">All (<span id="ingest-count-all">0</span>)</button>
+                <button type="button" class="button secondary small" data-ingest-filter="MATCHED_EXISTING">Matched DINs (<span id="ingest-count-matched">0</span>)</button>
+                <button type="button" class="button secondary small" data-ingest-filter="REVIEW_SIMILAR">Similar for Review (<span id="ingest-count-review">0</span>)</button>
+                <button type="button" class="button secondary small" data-ingest-filter="NEW_DISH">New Dishes (<span id="ingest-count-new">0</span>)</button>
+              </div>
               <div class="table-wrap">
                 <table>
                   <thead>

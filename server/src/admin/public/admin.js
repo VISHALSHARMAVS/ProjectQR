@@ -414,6 +414,7 @@ $('master-cancel').addEventListener('click', () => { editingMasterId = null; $('
 
 let ingestCandidates = [];
 let ingestFileName = '';
+let ingestFilter = 'ALL';
 
 $('master-upload-btn').addEventListener('click', () => {
   $('master-form').classList.add('hidden');
@@ -424,10 +425,23 @@ $('ingest-close-btn').addEventListener('click', () => {
   $('master-ingest-panel').classList.add('hidden');
 });
 
+document.querySelectorAll('[data-ingest-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    ingestFilter = btn.getAttribute('data-ingest-filter') || 'ALL';
+    document.querySelectorAll('[data-ingest-filter]').forEach((b) => {
+      b.classList.toggle('secondary', b.getAttribute('data-ingest-filter') !== ingestFilter);
+    });
+    renderIngestPreview();
+  });
+});
+
 function renderIngestPreview() {
   const body = $('ingest-preview-body');
   body.textContent = '';
-  for (const cand of ingestCandidates) {
+  const visible = ingestFilter === 'ALL'
+    ? ingestCandidates
+    : ingestCandidates.filter((c) => c.matchStatus === ingestFilter);
+  for (const cand of visible) {
     const tr = document.createElement('tr');
 
     const statusTd = document.createElement('td');
@@ -519,6 +533,14 @@ $('ingest-upload-form').addEventListener('submit', async (event) => {
     if (!res.ok) throw new Error(data.error || 'Failed to analyze menu file.');
     ingestCandidates = data.candidates || [];
     ingestFileName = data.fileName || file.name;
+    ingestFilter = 'ALL';
+    $('ingest-count-all').textContent = String(ingestCandidates.length);
+    $('ingest-count-matched').textContent = String(data.summary.matched || 0);
+    $('ingest-count-review').textContent = String(data.summary.review || 0);
+    $('ingest-count-new').textContent = String(data.summary.newDishes || 0);
+    document.querySelectorAll('[data-ingest-filter]').forEach((b) => {
+      b.classList.toggle('secondary', b.getAttribute('data-ingest-filter') !== 'ALL');
+    });
     $('ingest-summary').textContent = `Parsed ${data.totalRows} rows from "${ingestFileName}": ${data.summary.matched} matched existing DINs, ${data.summary.review} similar for review, ${data.summary.newDishes} new dishes.`;
     renderIngestPreview();
     $('ingest-results').classList.remove('hidden');
