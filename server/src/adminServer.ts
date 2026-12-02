@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { fileTypeFromBuffer } from 'file-type';
 import helmet from 'helmet';
+import MongoStore from 'connect-mongo';
 import multer from 'multer';
 import session from 'express-session';
 import mongoose, { Types } from 'mongoose';
@@ -29,6 +30,7 @@ const adminPasswordHash = process.env.PLATFORM_ADMIN_PASSWORD_HASH || '';
 const adminTotpSecret = process.env.PLATFORM_ADMIN_TOTP_SECRET || '';
 const adminSessionSecret = process.env.PLATFORM_ADMIN_SESSION_SECRET || '';
 const adminMongoUri = process.env.PLATFORM_ADMIN_MONGODB_URI || '';
+const adminDevBypass = env.NODE_ENV === 'development' && process.env.PLATFORM_ADMIN_DEV_BYPASS === 'true';
 
 function base32Decode(secret: string): Buffer {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -82,8 +84,8 @@ function requireLocalOrigin(req: Request, res: Response, next: NextFunction): vo
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (req.session.platformAdmin !== true) return void res.status(401).json({ error: 'Sign in to continue.' });
-  next();
+  if (adminDevBypass || req.session.platformAdmin === true) return next();
+  return void res.status(401).json({ error: 'Sign in to continue.' });
 }
 
 function publicSubscription(subscription: SubscriptionDoc | null): Record<string, unknown> | null {
@@ -133,7 +135,13 @@ async function main(): Promise<void> {
     secret: adminSessionSecret,
     resave: false,
     saveUninitialized: false,
-    cookie: { httpOnly: true, sameSite: 'strict', secure: false, maxAge: 30 * 60 * 1000, path: '/' }
+    store: MongoStore.create({
+      mongoUrl: adminMongoUri,
+      collectionName: 'platformAdminSessions',
+      ttl: 7 * 24 * 60 * 60,
+      touchAfter: 3600
+    }),
+    cookie: { httpOnly: true, sameSite: 'strict', secure: false, maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' }
   }));
 
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
@@ -159,7 +167,7 @@ async function main(): Promise<void> {
     res.clearCookie('mesa-platform-admin.sid', { httpOnly: true, sameSite: 'strict', secure: false, path: '/' });
     res.status(204).end();
   }));
-  app.get('/api/me', (req, res) => res.json({ authenticated: req.session.platformAdmin === true }));
+  app.get('/api/me', (req, res) => res.json({ authenticated: adminDevBypass || req.session.platformAdmin === true }));
 
   const api = express.Router();
   api.use(requireAdmin);
