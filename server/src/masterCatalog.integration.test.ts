@@ -95,7 +95,7 @@ describe('EAN & Master Menu Catalog Integration', () => {
 
     const importRes = await agentA.post('/api/master-menu/import').send({
       items: [
-        { masterItemId: String(dishOneMaster!._id), pricePaise: 29500 },
+        { masterItemId: String(dishOneMaster!._id), pricePaise: 29500, description: 'Custom Ashwin Misal Pav' },
         { masterItemId: String(cokeMaster!._id) }
       ]
     }).expect(201);
@@ -118,6 +118,7 @@ describe('EAN & Master Menu Catalog Integration', () => {
     // 8. Editing Restaurant A's cloned item does not affect Master Catalog or Restaurant B, and Dish ID cannot be changed
     const clonedDishOne = await MenuItem.findOne({ restaurantId: restA!._id, ean: '1' }).lean();
     expect(clonedDishOne?.pricePaise).toBe(29500);
+    expect(clonedDishOne?.description).toBe('Custom Ashwin Misal Pav');
     await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '9999' }).expect(409);
     await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '1', pricePaise: 35000 }).expect(200);
 

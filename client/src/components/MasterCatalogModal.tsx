@@ -29,6 +29,7 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
   const [packagedOnly, setPackagedOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [customPrices, setCustomPrices] = useState<Record<string, string>>({});
+  const [customDescriptions, setCustomDescriptions] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
 
   const catalogQuery = useQuery({
@@ -48,15 +49,28 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
-    return items.filter((item) => {
+    const isShortNumeric = /^\d{1,4}$/.test(q);
+    const matches = items.filter((item) => {
+      const eanLower = item.ean.toLowerCase();
+      if (isShortNumeric) {
+        return eanLower === q || eanLower.startsWith(q) || item.name.toLowerCase().includes(q);
+      }
       return (
         item.name.toLowerCase().includes(q) ||
-        item.ean.toLowerCase().includes(q) ||
+        eanLower.includes(q) ||
         item.defaultCategoryName.toLowerCase().includes(q) ||
         (item.translations?.hi?.name?.toLowerCase().includes(q) ?? false) ||
         (item.translations?.mr?.name?.toLowerCase().includes(q) ?? false)
       );
     });
+    if (isShortNumeric) {
+      return [...matches].sort((a, b) => {
+        const aExact = a.ean.toLowerCase() === q ? 0 : a.ean.toLowerCase().startsWith(q) ? 1 : 2;
+        const bExact = b.ean.toLowerCase() === q ? 0 : b.ean.toLowerCase().startsWith(q) ? 1 : 2;
+        return aExact - bExact;
+      });
+    }
+    return matches;
   }, [items, search]);
 
   const selectableVisible = useMemo(
@@ -99,7 +113,12 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
           }
           pricePaise = parsed;
         }
-        return { masterItemId, ...(pricePaise !== undefined ? { pricePaise } : {}) };
+        const rawDescription = customDescriptions[masterItemId];
+        return {
+          masterItemId,
+          ...(pricePaise !== undefined ? { pricePaise } : {}),
+          ...(rawDescription !== undefined ? { description: rawDescription.trim() } : {})
+        };
       });
       return api.post<ImportResponse>('/master-menu/import', { items: payloadItems });
     },
@@ -242,11 +261,29 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
                         </span>
                       )}
                     </div>
-                    {item.description && (
+                    {!item.alreadyInMenu ? (
+                      <div style={{ marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          className="input"
+                          maxLength={500}
+                          value={customDescriptions[item._id] ?? item.description ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCustomDescriptions((prev) => ({ ...prev, [item._id]: val }));
+                            if (!isSelected) {
+                              setSelectedIds((prev) => new Set(prev).add(item._id));
+                            }
+                          }}
+                          placeholder="Custom description for your menu (optional)"
+                          style={{ width: '100%', fontSize: 11.5, padding: '4px 8px', height: 28, color: 'var(--muted)' }}
+                        />
+                      </div>
+                    ) : item.description ? (
                       <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
                         {item.description}
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </div>
 

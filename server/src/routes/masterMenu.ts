@@ -6,7 +6,7 @@ import { MenuItem } from '../models/MenuItem.js';
 import { requirePermission, requireStaff } from '../middleware/auth.js';
 import { AppError } from '../utils/errors.js';
 import { tenantFilter } from '../utils/tenant.js';
-import { objectIdSchema } from '../utils/validation.js';
+import { objectIdSchema, sanitizePlainText } from '../utils/validation.js';
 import { recordMasterImports } from '../utils/masterCatalogLearner.js';
 
 export const masterMenuRouter = Router();
@@ -90,6 +90,7 @@ const importMasterSchema = z.object({
   items: z.array(z.object({
     masterItemId: objectIdSchema,
     pricePaise: z.number().int().min(0).max(100000000).optional(),
+    description: z.string().trim().max(500).optional(),
     categoryId: objectIdSchema.optional()
   })).min(1).max(200)
 });
@@ -162,7 +163,7 @@ masterMenuRouter.post('/import', requirePermission('canEditMenu'), async (req, r
       masterItemId: master._id,
       ean: eanUpper,
       name: master.name,
-      description: master.description,
+      description: entry.description !== undefined ? sanitizePlainText(entry.description) : master.description,
       translations: {
         hi: { name: master.translations?.hi?.name ?? '', description: master.translations?.hi?.description ?? '' },
         mr: { name: master.translations?.mr?.name ?? '', description: master.translations?.mr?.description ?? '' }
