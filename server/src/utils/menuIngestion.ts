@@ -130,11 +130,38 @@ function tokenJaccard(a: string, b: string): number {
   return intersection / (ta.size + tb.size - intersection);
 }
 
+const DISTINCT_MODIFIERS = new Set([
+  'mysore', 'rawa', 'rava', 'paper', 'set', 'cheese', 'butter', 'ghee', 'paneer',
+  'aloo', 'garlic', 'schezwan', 'triple', 'tripple', 'crispy', 'chilly', 'chilli',
+  'manchurian', 'tandoori', 'kolhapuri', 'kadhai', 'handi', 'makhani', 'makhanwala',
+  'shahi', 'jeera', 'kashmiri', 'hyderabadi', 'hydradadi', 'afghani', 'punjabi',
+  'palak', 'mushroom', 'corn', 'baby', 'veg', 'chicken', 'mutton', 'egg', 'fish',
+  'prawns', 'sweet', 'hot', 'sour', 'clear', 'manchow', 'hakka', 'singapore',
+  'hong', 'kong', 'shanghai', 'steamed', 'steam', 'fried', 'roasted', 'rost',
+  'masala', 'plain', 'green', 'red', 'black', 'cold', 'lemon', 'pineapple', 'badam'
+]);
+
+function extractModifiers(normalized: string): Set<string> {
+  const mods = new Set<string>();
+  for (const token of normalized.split(' ')) {
+    if (DISTINCT_MODIFIERS.has(token)) mods.add(token);
+  }
+  return mods;
+}
+
 export function dishSimilarity(rawA: string, rawB: string): number {
   const na = normalizeDishKey(rawA);
   const nb = normalizeDishKey(rawB);
   if (!na || !nb) return 0;
   if (na === nb) return 1;
+
+  const modsA = extractModifiers(na);
+  const modsB = extractModifiers(nb);
+  if (modsA.size !== modsB.size) return 0;
+  for (const m of modsA) {
+    if (!modsB.has(m)) return 0;
+  }
+
   const dice = diceCoefficient(na, nb);
   const jaccard = tokenJaccard(na, nb);
   return Math.round((dice * 0.55 + jaccard * 0.45) * 1000) / 1000;
@@ -273,12 +300,16 @@ const PDF_NOISE_REGEX = /\b(call\b|reception|contact\s*us|feel free|phone|mob(?:
 const BUFFET_NOISE_REGEX = /^(\d+\s+(hot\s+items?|fruit|soup|starter|paneer|seasonal|dal|rice|sweet)\b|breakfast$|lunch$|hi-?tea$|dinner$|khari$|biscuit$|mix\s+of\s+tandoori|kulcha\s+naan|papad\s+pickle\s+salad$|in\s+gravy\s+1\s+seasonal|gravy\s+1\s+dal|1\s+rice\s+preparation|tandoori\s+wheat\s+roti$)/i;
 const DISH_65_ONLY_REGEX = /\b(gobi|paneer|chicken|mushroom|aloo|baby\s*corn|veg|egg|soya|fish|prawns?)\s+65$/i;
 const DISH_DETAIL_HINTS = /\b(with|gravy|dry|masala|curry|fry|roast|chilly|chilli|manchurian|tikka|tandoori|biryani|dosa|idli|paneer|mushroom|gobi|chicken|mutton|soup|naan|roti|paratha|rice|noodles|sandwich|pakoda|bhature|papad|raita|salad|lassi|tea|coffee|65)\b|\//i;
-const CATEGORY_HINT_REGEX = /\b(south\s*indian|north\s*indian|extras|snacks?|pantry|soft\s*drinks?|hot\s*beverages?|cold\s*beverages?|beverages?|soups?|tandoor\s*starters?|indian\s*starters?|chinese\s*starters?|salads?|raita|papad|indian\s*breads?|breads?|dal|main\s*course|basmati|rice\s*&\s*noodles|chinese\s*rice|deserts?\s*&\s*shakes|desserts?|shakes?|combos?|thali)\b/i;
+const CATEGORY_HINT_REGEX = /\b(south\s*indian|north\s*indian|extras|snacks|pantry|soft\s*drinks?|hot\s*beverages?|cold\s*beverages?|beverages|soups|tandoor\s*starters?|indian\s*starters?|chinese\s*starters?|salads|raita|papad|indian\s*breads?|breads|dal|main\s*course|basmati|rice\s*&\s*noodles|chinese\s*rice|deserts?\s*&\s*shakes|desserts|shakes|combos|thali)\b/i;
+
+const POSTER_PAGE_REGEX = /(\bfeel\s*free\s*to\s*contact\b|\bcall\s+restaurant\b|\bcall\s+reception\b|\bunlimited\s*buffets?\b|\bu\s+n\s+l\s+i\s+m\s+i\s+t\s+e\s+d\b|\bexplore\s*with\s*ease\b|\bqr\s*hub\b|\bscan\s*to\s*connect\b)/i;
 
 function isCategoryHeading(line: string): boolean {
   if (line.length < 3 || line.length > 50 || /\d/.test(line)) return false;
+  // Reject spaced-out poster text like "H O T E L A S H W I N"
+  if (/\b[A-Z]\s+[A-Z]\s+[A-Z]\b/.test(line)) return false;
   if (CATEGORY_HINT_REGEX.test(line)) return true;
-  // All-uppercase headings (at least 4 letters) that aren't noise
+  // All-uppercase headings (at least 3 letters) that aren't dish details
   const lettersOnly = line.replace(/[^a-zA-Z]/g, '');
   if (lettersOnly.length >= 3 && line === line.toUpperCase() && !DISH_DETAIL_HINTS.test(line)) {
     return true;
@@ -286,8 +317,12 @@ function isCategoryHeading(line: string): boolean {
   return false;
 }
 
-export function parsePdfMenuText(text: string): ParsedMenuRow[] {
-  const rawLines = text
+function parseSinglePdfPage(pageText: string): ParsedMenuRow[] {
+  if (POSTER_PAGE_REGEX.test(pageText) && !CATEGORY_HINT_REGEX.test(pageText)) {
+    return [];
+  }
+
+  const rawLines = pageText
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
@@ -311,38 +346,37 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
   const standalonePriceRegex = /^(?:₹|rs\.?|inr)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?:\s*[\/|]\s*(?:₹|rs\.?|inr)?\s*\d{1,5}(?:\.\d{1,2})?\s*(?:\/-)?)?$/i;
   const sameLinePriceRegex = /^(.+?)\s+(?:₹|rs\.?|inr)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?:\s*[\/|]\s*(?:₹|rs\.?|inr)?\s*\d{1,5}(?:\.\d{1,2})?\s*(?:\/-)?)?$/i;
 
-  const pushDish = (rawDish: string, priceRupees: number) => {
+  const pushDish = (rawDish: string, priceRupees: number, categoryOverride?: string) => {
     if (rows.length >= 500) return;
     const cleaned = cleanDishDisplayName(rawDish.replace(VEG_MARKER, '').trim()) || cleanDishDisplayName(rawDish);
     if (cleaned.length < 2 || !/[a-zA-Z]{2,}/.test(cleaned)) return;
     rows.push({
       rawName: cleaned,
-      category: currentCategory,
+      category: categoryOverride || currentCategory,
       dietary: inferDietary(rawDish),
       pricePaise: Math.max(0, Math.round(priceRupees * 100)),
       description: ''
     });
   };
 
-  const pairBlock = (dishes: string[], prices: number[]): boolean => {
+  const pairBlock = (dishes: string[], prices: number[], categoryOverride?: string): boolean => {
     if (dishes.length === 0 || prices.length === 0) return false;
     if (prices.length === 1 && dishes.length >= 1) {
-      pushDish(dishes[dishes.length - 1]!, prices[0]!);
+      pushDish(dishes[dishes.length - 1]!, prices[0]!, categoryOverride);
       return true;
     }
     if (prices.length === dishes.length || prices.length === dishes.length * 2) {
       for (let j = 0; j < dishes.length; j += 1) {
-        pushDish(dishes[j]!, prices[j]!);
+        pushDish(dishes[j]!, prices[j]!, categoryOverride);
       }
       return true;
     }
-    // Partial match if a few extra non-dish lines crept in: pair from the end or start when close
     if (prices.length > dishes.length && prices.length % 2 === 0 && dishes.length >= 2) {
       const half = prices.length / 2;
       if (half < dishes.length) {
         const slicedDishes = dishes.slice(dishes.length - half);
         for (let j = 0; j < slicedDishes.length; j += 1) {
-          pushDish(slicedDishes[j]!, prices[j]!);
+          pushDish(slicedDishes[j]!, prices[j]!, categoryOverride);
         }
         return true;
       }
@@ -364,7 +398,7 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
       const priceBlock: number[] = [];
       while (i < lines.length) {
         const cur = lines[i]!;
-        if (PDF_NOISE_REGEX.test(cur)) {
+        if (PDF_NOISE_REGEX.test(cur) || BUFFET_NOISE_REGEX.test(cur)) {
           i += 1;
           continue;
         }
@@ -385,7 +419,6 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
           nextCategory = null;
         }
       } else if (priceBlock.length >= 2) {
-        // Store prices in case PDF emitted prices before dish names (e.g. Page 4)
         pendingPrices = priceBlock;
         pendingDishes = [];
       }
@@ -427,8 +460,6 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
         if (heading) currentCategory = heading;
         nextCategory = null;
       } else if (pendingDishes.length > 0) {
-        // Heading appeared after its dish block (Canva column export):
-        // first heading names the pending block if still General Menu; subsequent heading applies to the next block.
         if (currentCategory === 'General Menu' && heading) {
           currentCategory = heading;
         } else if (heading) {
@@ -459,16 +490,35 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
   return rows;
 }
 
+export function parsePdfMenuPages(pages: string[]): ParsedMenuRow[] {
+  const allRows: ParsedMenuRow[] = [];
+  for (const pageText of pages) {
+    if (allRows.length >= 500) break;
+    const pageRows = parseSinglePdfPage(pageText);
+    for (const row of pageRows) {
+      if (allRows.length >= 500) break;
+      allRows.push(row);
+    }
+  }
+  return allRows;
+}
+
+export function parsePdfMenuText(text: string): ParsedMenuRow[] {
+  const pages = text.includes('\f') ? text.split('\f') : [text];
+  return parsePdfMenuPages(pages);
+}
+
 export async function parsePdfMenu(buffer: Buffer): Promise<ParsedMenuRow[]> {
   const parser = new PDFParse({ data: buffer });
-  let text = '';
   try {
     const result = await parser.getText();
-    text = result.text || '';
+    if (Array.isArray(result.pages) && result.pages.length > 0) {
+      return parsePdfMenuPages(result.pages.map((p) => p.text || ''));
+    }
+    return parsePdfMenuText(result.text || '');
   } finally {
     await parser.destroy();
   }
-  return parsePdfMenuText(text);
 }
 
 function pickCanonicalName(variantCounts: Map<string, number>): string {

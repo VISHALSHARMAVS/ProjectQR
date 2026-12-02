@@ -3,6 +3,7 @@ import {
   analyzeMenuCandidates,
   dishSimilarity,
   normalizeDishKey,
+  parsePdfMenuPages,
   parsePdfMenuText,
   parseSpreadsheetMenu
 } from './menuIngestion.js';
@@ -14,6 +15,8 @@ describe('Menu Ingestion & DIN Deduplication', () => {
     expect(normalizeDishKey('Chicken Biriyani [NV]')).toBe('chicken biryani');
     expect(normalizeDishKey('Batata Parotta')).toBe('aloo paratha');
     expect(dishSimilarity('Masala Dose', 'Masala Dosa')).toBe(1);
+    expect(dishSimilarity('Mysore Masala Dosa', 'Masala Dosa')).toBe(0);
+    expect(dishSimilarity('Cheese Dosa', 'Plain Dosa')).toBe(0);
   });
 
   it('parses CSV/Excel, clusters duplicate variants by consensus, and prevents duplicate DINs', async () => {
@@ -139,6 +142,26 @@ describe('Menu Ingestion & DIN Deduplication', () => {
       { rawName: 'Plain Dosa', category: 'SOUTH INDIAN', dietary: 'VEG', pricePaise: 9900, description: '' },
       { rawName: 'Extra Butter', category: 'EXTRAS', dietary: 'VEG', pricePaise: 4900, description: '' },
       { rawName: 'Ice Bucket', category: 'EXTRAS', dietary: 'VEG', pricePaise: 6900, description: '' }
+    ]);
+  });
+
+  it('skips cover/buffet poster pages and isolates page-by-page parsing', () => {
+    const page1Cover = 'TULSI RESTAURANT\nH O T E L A S H W I N\nFeel free to contact us\nCall Restaurant at: 200';
+    const page2Buffet = 'U N L I M I T E D B U F F E T S\nBread Butter\nCoffee\n1 Fruit\n525/-';
+    const page3Menu = [
+      'Cheese Dosa',
+      'Masala Dosa',
+      'SOUTH INDIAN',
+      '159',
+      '139',
+      '179',
+      '159'
+    ].join('\n');
+
+    const rows = parsePdfMenuPages([page1Cover, page2Buffet, page3Menu]);
+    expect(rows).toEqual([
+      { rawName: 'Cheese Dosa', category: 'SOUTH INDIAN', dietary: 'VEG', pricePaise: 15900, description: '' },
+      { rawName: 'Masala Dosa', category: 'SOUTH INDIAN', dietary: 'VEG', pricePaise: 13900, description: '' }
     ]);
   });
 });
