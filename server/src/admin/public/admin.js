@@ -198,7 +198,10 @@ function renderRestaurants(data) {
     }
     row.append(saved);
     const manage = document.createElement('td');
-    manage.append(subscriptionEditor(restaurant));
+    const manageBtn = el('button', 'Manage', 'button secondary small');
+    manageBtn.type = 'button';
+    manageBtn.addEventListener('click', () => openRestaurantDetail(restaurant));
+    manage.append(manageBtn);
     row.append(manage);
     body.append(row);
   }
@@ -211,8 +214,21 @@ function renderRestaurants(data) {
   $('next').disabled = (page + 1) * pageSize >= total;
 }
 
+function openRestaurantDetail(restaurant) {
+  $('detail-title').textContent = restaurant.name;
+  $('detail-subtitle').textContent = `${restaurant.slug} · Owner: ${restaurant.owner?.name || 'Unavailable'} (${restaurant.owner?.email || 'No email'})`;
+  const body = $('detail-body');
+  body.replaceChildren();
+  const editor = subscriptionEditor(restaurant);
+  editor.open = true;
+  body.append(editor);
+  $('restaurant-detail-dialog').showModal();
+}
+
 function openAccessDialog(restaurant) {
   selectedRestaurant = restaurant;
+  const detailDialog = $('restaurant-detail-dialog');
+  if (detailDialog && detailDialog.open) detailDialog.close();
   const pausing = restaurant.active;
   $('access-title').textContent = pausing ? `Pause ${restaurant.name}?` : `Reactivate ${restaurant.name}?`;
   $('access-description').textContent = pausing
@@ -443,5 +459,35 @@ $('master-form').addEventListener('submit', async (event) => {
   } catch (error) { message(error.message, true); }
   finally { submit.disabled = false; }
 });
+
+const ADMIN_TABS = ['overview', 'restaurants', 'master-menu', 'pricing', 'audit'];
+
+function switchTab(tabName, updateHash = true) {
+  const target = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
+  for (const name of ADMIN_TABS) {
+    const panel = $(`tab-${name}`);
+    if (panel) panel.classList.toggle('hidden', name !== target);
+  }
+  document.querySelectorAll('.admin-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === target);
+  });
+  if (updateHash && window.location.hash !== `#${target}`) {
+    window.location.hash = target;
+  }
+}
+
+document.querySelectorAll('.admin-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab || 'overview'));
+});
+document.querySelectorAll('[data-jump]').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.jump || 'overview'));
+});
+window.addEventListener('hashchange', () => {
+  const hashTab = window.location.hash.replace(/^#/, '');
+  if (ADMIN_TABS.includes(hashTab)) switchTab(hashTab, false);
+});
+$('detail-close').addEventListener('click', () => $('restaurant-detail-dialog').close());
+
+switchTab(window.location.hash.replace(/^#/, '') || 'overview', false);
 
 fetch('/api/me', { credentials: 'same-origin' }).then((response) => response.json()).then((data) => data.authenticated ? showDashboard() : showLogin()).catch(showLogin);

@@ -22,17 +22,37 @@
         </form>
       </section>
       <section id="dashboard" class="hidden">
-        <section aria-labelledby="overview-title">
+        <nav class="admin-tabs" aria-label="Admin sections">
+          <button type="button" class="admin-tab active" data-tab="overview">Overview</button>
+          <button type="button" class="admin-tab" data-tab="restaurants">Restaurants</button>
+          <button type="button" class="admin-tab" data-tab="master-menu">Master Menu</button>
+          <button type="button" class="admin-tab" data-tab="pricing">Mesa Pricing</button>
+          <button type="button" class="admin-tab" data-tab="audit">Audit Log</button>
+        </nav>
+
+        <section id="tab-overview" aria-labelledby="overview-title">
           <div class="section-heading"><div><h2 id="overview-title">Overview</h2><p>Live totals from Mesa’s database. Subscription statuses are records, not payment confirmations.</p></div></div>
           <div id="overview" class="metrics" aria-live="polite"><p class="muted">Loading overview…</p></div>
+          <div class="card">
+            <h2>Quick navigation</h2>
+            <p>Jump directly to a section without scrolling.</p>
+            <div class="quick-links">
+              <button type="button" class="button secondary" data-jump="restaurants">Manage Restaurants</button>
+              <button type="button" class="button secondary" data-jump="master-menu">Open Master Menu Catalog</button>
+              <button type="button" class="button secondary" data-jump="pricing">Edit Mesa Pricing</button>
+              <button type="button" class="button secondary" data-jump="audit">View Audit Log</button>
+            </div>
+          </div>
         </section>
-        <section class="card">
-          <div class="row between"><div><h2>Restaurants</h2><p>Find a restaurant, change its saved subscription record, or pause access.</p></div><div class="filters"><label class="search-label" for="search">Search<input id="search" placeholder="Name, slug, owner, or email" maxlength="80" autocomplete="off" /></label><label for="access-filter">Restaurant access<select id="access-filter"><option value="all">All restaurants</option><option value="active">Accepting orders</option><option value="paused">Paused</option></select></label><label for="subscription-filter">Subscription record<select id="subscription-filter"><option value="">All statuses</option><option>TRIAL</option><option>ACTIVE</option><option>PAST_DUE</option><option>CANCELED</option><option>SUSPENDED</option><option>LEGACY</option></select></label></div></div>
+
+        <section id="tab-restaurants" class="card hidden">
+          <div class="row between"><div><h2>Restaurants</h2><p>Find a restaurant and click Manage to edit its subscription record or pause access.</p></div><div class="filters"><label class="search-label" for="search">Search<input id="search" placeholder="Name, slug, owner, or email" maxlength="80" autocomplete="off" /></label><label for="access-filter">Restaurant access<select id="access-filter"><option value="all">All restaurants</option><option value="active">Accepting orders</option><option value="paused">Paused</option></select></label><label for="subscription-filter">Subscription record<select id="subscription-filter"><option value="">All statuses</option><option>TRIAL</option><option>ACTIVE</option><option>PAST_DUE</option><option>CANCELED</option><option>SUSPENDED</option><option>LEGACY</option></select></label></div></div>
           <p id="restaurant-loading" class="muted hidden" role="status">Loading restaurants…</p>
           <div class="table-wrap"><table><thead><tr><th>Restaurant</th><th>Owner</th><th>Registered</th><th>Saved subscription</th><th>Manage</th></tr></thead><tbody id="restaurants"></tbody></table></div>
           <div class="row between"><button id="previous" class="button secondary">Previous</button><span id="page-label" class="muted"></span><button id="next" class="button secondary">Next</button></div>
         </section>
-        <section class="card"><h2>Mesa subscription price</h2><p>There is one Mesa subscription. These prices apply to new signups only. Existing restaurants keep their saved price. Mesa gives new signups a trial, but this panel does not collect payments or automatically end access.</p>
+
+        <section id="tab-pricing" class="card hidden"><h2>Mesa subscription price</h2><p>There is one Mesa subscription. These prices apply to new signups only. Existing restaurants keep their saved price. Mesa gives new signups a trial, but this panel does not collect payments or automatically end access.</p>
           <div id="current-offer" class="offer-summary" role="status">Loading current price…</div>
           <form id="pricing-form" class="grid">
             <label>Standard monthly price (₹)<span class="field-help">Price for new signups after the founding offer is full.</span><input id="standard-price" type="number" min="0" step="1" required /></label>
@@ -43,7 +63,8 @@
             <div class="wide"><button class="button" type="submit" disabled>Save Mesa price</button></div>
           </form>
         </section>
-        <section class="card">
+
+        <section id="tab-master-menu" class="card hidden">
           <div class="row between">
             <div>
               <h2>Master Menu Catalog</h2>
@@ -88,8 +109,18 @@
             </table>
           </div>
         </section>
-        <section class="card"><h2>Recent admin changes</h2><p>Review who or what changed, why, and the saved before and after values.</p><div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Reason</th><th>Change details</th></tr></thead><tbody id="audit"></tbody></table></div></section>
+        <section id="tab-audit" class="card hidden"><h2>Recent admin changes</h2><p>Review who or what changed, why, and the saved before and after values.</p><div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Reason</th><th>Change details</th></tr></thead><tbody id="audit"></tbody></table></div></section>
       </section>
+      <dialog id="restaurant-detail-dialog" class="access-dialog detail-dialog" aria-labelledby="detail-title">
+        <div class="row between" style="margin-bottom: 10px;">
+          <div>
+            <h2 id="detail-title" style="margin: 0;">Restaurant details</h2>
+            <p id="detail-subtitle" class="muted" style="margin: 4px 0 0;"></p>
+          </div>
+          <button id="detail-close" class="button secondary small" type="button">Close</button>
+        </div>
+        <div id="detail-body"></div>
+      </dialog>
       <dialog id="access-dialog" class="access-dialog" aria-labelledby="access-title">
         <form id="access-form" class="stack">
           <h2 id="access-title">Pause restaurant?</h2>

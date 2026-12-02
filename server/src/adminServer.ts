@@ -504,7 +504,7 @@ async function main(): Promise<void> {
     const databaseConnectionError = ['MongooseServerSelectionError', 'MongoServerSelectionError', 'MongoNetworkError'].includes(errorName);
     const status = databasePermissionError ? 403 : duplicateError ? 409 : transactionError || databaseConnectionError ? 503 : typeof error === 'object' && error !== null && 'status' in error && (error.status === 400 || error.status === 404 || error.status === 409) ? error.status : 500;
     const message = databasePermissionError
-      ? 'The Atlas admin user is missing a database permission. Check its access to restaurants, plans, subscriptions, and platformadminaudits.'
+      ? 'The Atlas admin user is missing a database permission. Check its access to restaurants, plans, subscriptions, mastermenuitems, and platformadminaudits.'
       : duplicateError
         ? 'That record already exists. Refresh the page and try again.'
         : transactionError
