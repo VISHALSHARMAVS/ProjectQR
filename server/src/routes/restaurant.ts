@@ -285,7 +285,7 @@ function safeSettingsResponse(restaurant: Record<string, unknown>) {
 
 restaurantRouter.get('/settings', async (req, res) => {
   const restaurant = await Restaurant.findById(req.staff!.restaurantId)
-    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews defaultLanguage active')
+    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage active')
     .lean() as (Record<string, unknown> | null);
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   res.json(safeSettingsResponse(restaurant));
@@ -318,7 +318,7 @@ restaurantRouter.patch('/settings', requireRoles('owner'), async (req, res) => {
   if (!updates.gatewayKeySecret) delete updates.gatewayKeySecret;
   if (!updates.webhookSecret) delete updates.webhookSecret;
   const restaurant = await Restaurant.findByIdAndUpdate(req.staff!.restaurantId, updates, { returnDocument: 'after', runValidators: true })
-    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews defaultLanguage active')
+    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage active')
     .lean() as (Record<string, unknown> | null);
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   res.json(safeSettingsResponse(restaurant));
