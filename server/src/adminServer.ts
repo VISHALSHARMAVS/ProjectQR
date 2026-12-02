@@ -128,7 +128,7 @@ async function main(): Promise<void> {
     res.setHeader('Pragma', 'no-cache');
     next();
   });
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '2mb' }));
   app.use(requireLocalOrigin);
 const ADMIN_SESSION_FILE = path.join(os.tmpdir(), 'mesa-platform-admin-sessions.json');
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
