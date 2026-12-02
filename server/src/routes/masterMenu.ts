@@ -91,6 +91,7 @@ const importMasterSchema = z.object({
     masterItemId: objectIdSchema,
     pricePaise: z.number().int().min(0).max(100000000).optional(),
     description: z.string().trim().max(500).optional(),
+    servingLabel: z.string().trim().max(40).optional(),
     categoryId: objectIdSchema.optional()
   })).min(1).max(200)
 });
@@ -175,6 +176,8 @@ masterMenuRouter.post('/import', requirePermission('canEditMenu'), async (req, r
       available: true,
       dailyStock: null,
       dietary: master.dietary,
+      servingLabel: entry.servingLabel !== undefined ? sanitizePlainText(entry.servingLabel) : (master.servingLabel ?? ''),
+      nutrition: master.nutrition ?? { caloriesKcal: null, proteinG: null, carbsG: null, fatG: null, fiberG: null },
       preparationMinutes: master.preparationMinutes ?? null,
       displayOrder: 0,
       isBestseller: false,

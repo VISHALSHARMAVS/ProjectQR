@@ -262,6 +262,8 @@ const settingsSchema = z.object({
   gatewayKeySecret: z.string().trim().max(200).optional(),
   webhookSecret: z.string().trim().max(200).optional(),
   enableDishReviews: z.boolean().optional(),
+  showNutritionOnMenu: z.boolean().optional(),
+  showServingSizeOnMenu: z.boolean().optional(),
   defaultLanguage: z.enum(['en', 'hi', 'mr']).optional()
 }).strict();
 

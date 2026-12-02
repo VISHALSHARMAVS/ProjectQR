@@ -75,6 +75,14 @@ const menuFields = {
   available: z.boolean().default(true),
   dailyStock: z.number().int().min(0).max(100000).nullable().default(null),
   dietary: z.enum(['VEG', 'NON_VEG', 'EGG']).default('VEG'),
+  servingLabel: z.string().trim().max(40).default(''),
+  nutrition: z.object({
+    caloriesKcal: z.number().min(0).max(10000).nullable().default(null),
+    proteinG: z.number().min(0).max(1000).nullable().default(null),
+    carbsG: z.number().min(0).max(1000).nullable().default(null),
+    fatG: z.number().min(0).max(1000).nullable().default(null),
+    fiberG: z.number().min(0).max(1000).nullable().default(null)
+  }).optional(),
   preparationMinutes: z.number().int().min(1).max(600).nullable().default(null),
   displayOrder: z.number().int().min(0).max(10000).default(0),
   isBestseller: z.boolean().default(false),

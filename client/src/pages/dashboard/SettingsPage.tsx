@@ -30,6 +30,8 @@ interface SettingsForm {
   gatewayKeySecret: string;
   webhookSecret: string;
   enableDishReviews: boolean;
+  showNutritionOnMenu: boolean;
+  showServingSizeOnMenu: boolean;
   defaultLanguage: 'en' | 'hi' | 'mr';
 }
 
@@ -71,6 +73,8 @@ export default function SettingsPage() {
     gatewayKeySecret: overrides.gatewayKeySecret ?? '',
     webhookSecret: overrides.webhookSecret ?? '',
     enableDishReviews: overrides.enableDishReviews ?? restaurant?.enableDishReviews ?? true,
+    showNutritionOnMenu: overrides.showNutritionOnMenu ?? restaurant?.showNutritionOnMenu ?? false,
+    showServingSizeOnMenu: overrides.showServingSizeOnMenu ?? restaurant?.showServingSizeOnMenu ?? false,
     defaultLanguage: overrides.defaultLanguage ?? restaurant?.defaultLanguage ?? 'en'
   };
 
@@ -150,6 +154,8 @@ export default function SettingsPage() {
         gatewayKeySecret: '',
         webhookSecret: '',
         enableDishReviews: response.restaurant.enableDishReviews ?? true,
+        showNutritionOnMenu: response.restaurant.showNutritionOnMenu ?? false,
+        showServingSizeOnMenu: response.restaurant.showServingSizeOnMenu ?? false,
         defaultLanguage: response.restaurant.defaultLanguage ?? 'en'
       });
       setMessage('Restaurant settings, logo and branding saved successfully!');
@@ -646,6 +652,40 @@ export default function SettingsPage() {
             </strong>
             <span className="muted" style={{ fontSize: 11 }}>
               Customers can give 1-tap thumbs up/down on individual dishes they ordered to diagnose kitchen taste & consistency.
+            </span>
+          </div>
+        </label>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: canEdit ? 'pointer' : 'default', padding: '6px 0' }}>
+          <input
+            type="checkbox"
+            disabled={!canEdit}
+            checked={Boolean(form.showServingSizeOnMenu)}
+            onChange={(e) => setOverrides((current) => ({ ...current, showServingSizeOnMenu: e.target.checked }))}
+          />
+          <div>
+            <strong style={{ fontSize: 13, color: 'var(--ink)', display: 'block' }}>
+              Show Serving Quantity / Weight on Menu
+            </strong>
+            <span className="muted" style={{ fontSize: 11 }}>
+              Display serving size (e.g. 100g, 2 pcs, 300 ml) on your digital guest menu.
+            </span>
+          </div>
+        </label>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: canEdit ? 'pointer' : 'default', padding: '6px 0' }}>
+          <input
+            type="checkbox"
+            disabled={!canEdit}
+            checked={Boolean(form.showNutritionOnMenu)}
+            onChange={(e) => setOverrides((current) => ({ ...current, showNutritionOnMenu: e.target.checked }))}
+          />
+          <div>
+            <strong style={{ fontSize: 13, color: 'var(--ink)', display: 'block' }}>
+              Show Nutrition Values (Calories &amp; Protein) on Menu
+            </strong>
+            <span className="muted" style={{ fontSize: 11 }}>
+              Show per-dish kcal &amp; protein badges plus a live meal calorie summary in the guest cart.
             </span>
           </div>
         </label>

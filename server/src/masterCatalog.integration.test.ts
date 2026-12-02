@@ -95,7 +95,7 @@ describe('EAN & Master Menu Catalog Integration', () => {
 
     const importRes = await agentA.post('/api/master-menu/import').send({
       items: [
-        { masterItemId: String(dishOneMaster!._id), pricePaise: 29500, description: 'Custom Ashwin Misal Pav' },
+        { masterItemId: String(dishOneMaster!._id), pricePaise: 29500, description: 'Custom Ashwin Misal Pav', servingLabel: '250g' },
         { masterItemId: String(cokeMaster!._id) }
       ]
     }).expect(201);
@@ -119,6 +119,8 @@ describe('EAN & Master Menu Catalog Integration', () => {
     const clonedDishOne = await MenuItem.findOne({ restaurantId: restA!._id, ean: '1' }).lean();
     expect(clonedDishOne?.pricePaise).toBe(29500);
     expect(clonedDishOne?.description).toBe('Custom Ashwin Misal Pav');
+    expect(clonedDishOne?.servingLabel).toBe('250g');
+    expect(clonedDishOne?.nutrition?.caloriesKcal).toBe(165);
     await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '9999' }).expect(409);
     await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '1', pricePaise: 35000 }).expect(200);
 

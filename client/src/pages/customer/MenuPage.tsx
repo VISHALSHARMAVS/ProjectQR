@@ -720,10 +720,22 @@ export default function CustomerMenuPage() {
 
                     <h3 className="swiggy-dish-title">{localizeText(item.name, item.translations, lang, 'name')}</h3>
 
-                    <div className="swiggy-dish-price">
-                      {item.variants && item.variants.length > 0
-                        ? `From ${money(Math.min(...item.variants.map((v) => v.pricePaise)))}`
-                        : money(item.pricePaise)}
+                    <div className="swiggy-dish-price" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>
+                        {item.variants && item.variants.length > 0
+                          ? `From ${money(Math.min(...item.variants.map((v) => v.pricePaise)))}`
+                          : money(item.pricePaise)}
+                      </span>
+                      {restaurant.showServingSizeOnMenu && item.servingLabel && (
+                        <span className="pill gray" style={{ fontSize: 10.5, padding: '1px 7px', fontWeight: 600 }}>
+                          {item.servingLabel}
+                        </span>
+                      )}
+                      {restaurant.showNutritionOnMenu && item.nutrition?.caloriesKcal != null && (
+                        <span className="pill green" style={{ fontSize: 10.5, padding: '1px 7px', fontWeight: 650 }}>
+                          {item.nutrition.caloriesKcal} kcal{item.nutrition.proteinG != null ? ` · ${item.nutrition.proteinG}g P` : ''}
+                        </span>
+                      )}
                     </div>
 
                     {item.description && <p className="swiggy-dish-desc">{localizeText(item.description, item.translations, lang, 'description')}</p>}
@@ -954,22 +966,38 @@ export default function CustomerMenuPage() {
       </button>
 
       {/* Floating Bottom Table Cart Bar */}
-      {cart.length > 0 && (
-        <Link className="swiggy-floating-cart-bar" to={`/order/${encodeURIComponent(token)}/checkout`}>
-          <div>
-            <div className="font-mono-numbers" style={{ fontSize: 13, fontWeight: 600 }}>
-              {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'} · {money(subtotal)}
+      {cart.length > 0 && (() => {
+        const itemLookup = new Map(items.map((i) => [i._id, i]));
+        let totalKcal = 0;
+        let totalProtein = 0;
+        for (const line of cart) {
+          const found = itemLookup.get(line.menuItemId);
+          if (found?.nutrition?.caloriesKcal != null) {
+            totalKcal += found.nutrition.caloriesKcal * line.quantity;
+          }
+          if (found?.nutrition?.proteinG != null) {
+            totalProtein += found.nutrition.proteinG * line.quantity;
+          }
+        }
+        return (
+          <Link className="swiggy-floating-cart-bar" to={`/order/${encodeURIComponent(token)}/checkout`}>
+            <div>
+              <div className="font-mono-numbers" style={{ fontSize: 13, fontWeight: 600 }}>
+                {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'} · {money(subtotal)}
+              </div>
+              <div style={{ fontSize: 11, opacity: 0.9, marginTop: 1 }}>
+                {restaurant.showNutritionOnMenu && totalKcal > 0
+                  ? `~${Math.round(totalKcal)} kcal · ${totalProtein.toFixed(1)}g Protein · ${formatTableLabel(table.label)}`
+                  : `Shared with ${formatTableLabel(table.label)}`}
+              </div>
             </div>
-            <div style={{ fontSize: 11, opacity: 0.9, marginTop: 1 }}>
-              Shared with {formatTableLabel(table.label)}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
+              <span>View cart</span>
+              <span aria-hidden="true">→</span>
             </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
-            <span>View cart</span>
-            <span aria-hidden="true">→</span>
-          </div>
-        </Link>
-      )}
+          </Link>
+        );
+      })()}
 
       <CategorySheet
         isOpen={categoryMenuOpen}

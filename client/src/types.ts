@@ -25,6 +25,8 @@ export interface RestaurantInfo {
   gatewayKeySecret?: string;
   webhookSecret?: string;
   enableDishReviews?: boolean;
+  showNutritionOnMenu?: boolean;
+  showServingSizeOnMenu?: boolean;
   defaultLanguage?: 'en' | 'hi' | 'mr';
   active?: boolean;
 }
@@ -78,6 +80,8 @@ export interface MasterMenuItem {
   description: string;
   defaultCategoryName: string;
   dietary: DietaryType;
+  servingLabel?: string;
+  nutrition?: NutritionInfo;
   suggestedPricePaise: number;
   defaultVariants?: MenuItemVariant[];
   defaultAddons?: MenuItemAddon[];
@@ -106,6 +110,14 @@ export interface MenuItemAddon {
   pricePaise: number;
 }
 
+export interface NutritionInfo {
+  caloriesKcal?: number | null;
+  proteinG?: number | null;
+  carbsG?: number | null;
+  fatG?: number | null;
+  fiberG?: number | null;
+}
+
 export interface MenuItem {
   _id: string;
   categoryId: string;
@@ -120,6 +132,8 @@ export interface MenuItem {
   available: boolean;
   dailyStock?: number | null;
   dietary?: DietaryType;
+  servingLabel?: string;
+  nutrition?: NutritionInfo;
   preparationMinutes: number | null;
   displayOrder: number;
   isBestseller?: boolean;
@@ -134,6 +148,8 @@ export interface MasterMenuItem {
   description: string;
   defaultCategoryName: string;
   dietary: DietaryType;
+  servingLabel?: string;
+  nutrition?: NutritionInfo;
   suggestedPricePaise: number;
   defaultVariants?: MenuItemVariant[];
   defaultAddons?: MenuItemAddon[];

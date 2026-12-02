@@ -26,6 +26,8 @@ const restaurantSchema = new Schema({
   gatewayKeySecret: { type: String, trim: true, default: '', set: encryptPaymentSecret, get: decryptPaymentSecret },
   webhookSecret: { type: String, trim: true, default: '', set: encryptPaymentSecret, get: decryptPaymentSecret },
   enableDishReviews: { type: Boolean, default: true },
+  showNutritionOnMenu: { type: Boolean, default: false },
+  showServingSizeOnMenu: { type: Boolean, default: false },
   requireCustomerOtp: { type: Boolean, default: false },
   defaultLanguage: { type: String, enum: ['en', 'hi', 'mr'], default: 'en' },
   active: { type: Boolean, default: true }
@@ -53,6 +55,8 @@ export interface RestaurantDoc {
   gatewayKeySecret?: string;
   webhookSecret?: string;
   enableDishReviews?: boolean;
+  showNutritionOnMenu?: boolean;
+  showServingSizeOnMenu?: boolean;
   requireCustomerOtp?: boolean;
   defaultLanguage?: 'en' | 'hi' | 'mr';
   active: boolean;

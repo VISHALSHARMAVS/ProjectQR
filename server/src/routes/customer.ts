@@ -401,6 +401,8 @@ customerRouter.post('/verify-otp', otpRateLimit, async (req, res) => {
       upiPaymentsEnabled: restaurant.upiPaymentsEnabled,
       paymentGateway: restaurant.paymentGateway,
       enableDishReviews: restaurant.enableDishReviews,
+      showNutritionOnMenu: Boolean(restaurant.showNutritionOnMenu),
+      showServingSizeOnMenu: Boolean(restaurant.showServingSizeOnMenu),
       defaultLanguage: restaurant.defaultLanguage || 'en'
     },
     table: { id: table.id, label: table.label, pin: party.tablePin },
@@ -511,6 +513,8 @@ customerRouter.post('/switch-table', requireCustomer, async (req, res) => {
       upiPaymentsEnabled: restaurant.upiPaymentsEnabled,
       paymentGateway: restaurant.paymentGateway,
       enableDishReviews: restaurant.enableDishReviews,
+      showNutritionOnMenu: Boolean(restaurant.showNutritionOnMenu),
+      showServingSizeOnMenu: Boolean(restaurant.showServingSizeOnMenu),
       defaultLanguage: restaurant.defaultLanguage || 'en'
     },
     table: { id: table.id, label: table.label, pin: party.tablePin },
@@ -723,6 +727,8 @@ customerRouter.post('/quick-join', quickJoinRateLimit, async (req, res) => {
       upiPaymentsEnabled: restaurant.upiPaymentsEnabled,
       paymentGateway: restaurant.paymentGateway,
       enableDishReviews: restaurant.enableDishReviews,
+      showNutritionOnMenu: Boolean(restaurant.showNutritionOnMenu),
+      showServingSizeOnMenu: Boolean(restaurant.showServingSizeOnMenu),
       defaultLanguage: restaurant.defaultLanguage || 'en'
     },
     table: { id: table.id, label: table.label, pin: party.tablePin },

@@ -15,6 +15,14 @@ const masterTranslationSchema = new Schema({
   description: { type: String, trim: true, maxlength: 500, default: '' }
 }, { _id: false });
 
+const masterNutritionSchema = new Schema({
+  caloriesKcal: { type: Number, min: 0, max: 10000, default: null },
+  proteinG: { type: Number, min: 0, max: 1000, default: null },
+  carbsG: { type: Number, min: 0, max: 1000, default: null },
+  fatG: { type: Number, min: 0, max: 1000, default: null },
+  fiberG: { type: Number, min: 0, max: 1000, default: null }
+}, { _id: false });
+
 const masterMenuItemSchema = new Schema({
   ean: { type: String, required: true, trim: true, uppercase: true, maxlength: 32, unique: true },
   name: { type: String, required: true, trim: true, maxlength: 120 },
@@ -28,6 +36,8 @@ const masterMenuItemSchema = new Schema({
   },
   defaultCategoryName: { type: String, required: true, trim: true, maxlength: 80 },
   dietary: { type: String, enum: ['VEG', 'NON_VEG', 'EGG'], default: 'VEG' },
+  servingLabel: { type: String, trim: true, maxlength: 40, default: '' },
+  nutrition: { type: masterNutritionSchema, default: () => ({}) },
   suggestedPricePaise: { type: Number, required: true, min: 0, max: 100000000, validate: Number.isSafeInteger },
   defaultVariants: { type: [masterVariantSchema], default: [] },
   defaultAddons: { type: [masterAddonSchema], default: [] },
@@ -57,6 +67,14 @@ export interface MasterMenuItemDoc {
   };
   defaultCategoryName: string;
   dietary: 'VEG' | 'NON_VEG' | 'EGG';
+  servingLabel?: string;
+  nutrition?: {
+    caloriesKcal?: number | null;
+    proteinG?: number | null;
+    carbsG?: number | null;
+    fatG?: number | null;
+    fiberG?: number | null;
+  };
   suggestedPricePaise: number;
   defaultVariants: { name: string; pricePaise: number }[];
   defaultAddons: { name: string; pricePaise: number }[];

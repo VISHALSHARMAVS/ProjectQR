@@ -15,6 +15,14 @@ const itemTranslationSchema = new Schema({
   description: { type: String, trim: true, maxlength: 500, default: '' }
 }, { _id: false });
 
+const nutritionSchema = new Schema({
+  caloriesKcal: { type: Number, min: 0, max: 10000, default: null },
+  proteinG: { type: Number, min: 0, max: 1000, default: null },
+  carbsG: { type: Number, min: 0, max: 1000, default: null },
+  fatG: { type: Number, min: 0, max: 1000, default: null },
+  fiberG: { type: Number, min: 0, max: 1000, default: null }
+}, { _id: false });
+
 const menuItemSchema = new Schema({
   restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
   categoryId: { type: Schema.Types.ObjectId, ref: 'Category', required: true, index: true },
@@ -45,6 +53,8 @@ const menuItemSchema = new Schema({
     }
   },
   dietary: { type: String, enum: ['VEG', 'NON_VEG', 'EGG'], default: 'VEG' },
+  servingLabel: { type: String, trim: true, maxlength: 40, default: '' },
+  nutrition: { type: nutritionSchema, default: () => ({}) },
   preparationMinutes: { type: Number, min: 1, max: 600, default: null },
   displayOrder: { type: Number, min: 0, default: 0 },
   isBestseller: { type: Boolean, default: false },
@@ -58,6 +68,13 @@ export interface MenuItemAddon { name: string; pricePaise: number }
 export interface MenuItemTranslations {
   hi?: { name?: string; description?: string };
   mr?: { name?: string; description?: string };
+}
+export interface NutritionInfo {
+  caloriesKcal?: number | null;
+  proteinG?: number | null;
+  carbsG?: number | null;
+  fatG?: number | null;
+  fiberG?: number | null;
 }
 export interface MenuItemDoc {
   _id: Types.ObjectId;
@@ -75,6 +92,8 @@ export interface MenuItemDoc {
   available: boolean;
   dailyStock: number | null;
   dietary?: 'VEG' | 'NON_VEG' | 'EGG';
+  servingLabel?: string;
+  nutrition?: NutritionInfo;
   preparationMinutes: number | null;
   displayOrder: number;
   isBestseller?: boolean;

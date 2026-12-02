@@ -23,6 +23,12 @@ interface FormState {
   available: boolean;
   dailyStock: string;
   dietary: DietaryType;
+  servingLabel: string;
+  caloriesKcal: string;
+  proteinG: string;
+  carbsG: string;
+  fatG: string;
+  fiberG: string;
   preparationMinutes: string;
   displayOrder: string;
   isBestseller: boolean;
@@ -45,6 +51,12 @@ const blank: FormState = {
   available: true,
   dailyStock: '',
   dietary: 'VEG',
+  servingLabel: '',
+  caloriesKcal: '',
+  proteinG: '',
+  carbsG: '',
+  fatG: '',
+  fiberG: '',
   preparationMinutes: '',
   displayOrder: '0',
   isBestseller: false,
@@ -111,6 +123,14 @@ export default function MenuPage() {
         available: form.available,
         dailyStock: form.dailyStock.trim() === '' ? null : Math.max(0, Math.floor(Number(form.dailyStock))),
         dietary: form.dietary,
+        servingLabel: form.servingLabel.trim(),
+        nutrition: {
+          caloriesKcal: form.caloriesKcal.trim() === '' ? null : Number(form.caloriesKcal),
+          proteinG: form.proteinG.trim() === '' ? null : Number(form.proteinG),
+          carbsG: form.carbsG.trim() === '' ? null : Number(form.carbsG),
+          fatG: form.fatG.trim() === '' ? null : Number(form.fatG),
+          fiberG: form.fiberG.trim() === '' ? null : Number(form.fiberG)
+        },
         preparationMinutes: form.preparationMinutes ? Number(form.preparationMinutes) : null,
         displayOrder: Number(form.displayOrder || 0),
         isBestseller: form.isBestseller,
@@ -169,6 +189,12 @@ export default function MenuPage() {
         available: item.available,
         dailyStock: item.dailyStock !== null && item.dailyStock !== undefined ? String(item.dailyStock) : '',
         dietary: item.dietary ?? 'VEG',
+        servingLabel: item.servingLabel ?? '',
+        caloriesKcal: item.nutrition?.caloriesKcal != null ? String(item.nutrition.caloriesKcal) : '',
+        proteinG: item.nutrition?.proteinG != null ? String(item.nutrition.proteinG) : '',
+        carbsG: item.nutrition?.carbsG != null ? String(item.nutrition.carbsG) : '',
+        fatG: item.nutrition?.fatG != null ? String(item.nutrition.fatG) : '',
+        fiberG: item.nutrition?.fiberG != null ? String(item.nutrition.fiberG) : '',
         preparationMinutes: item.preparationMinutes ? String(item.preparationMinutes) : '',
         displayOrder: String(item.displayOrder),
         isBestseller: item.isBestseller ?? false,
@@ -242,6 +268,12 @@ export default function MenuPage() {
           description: m.description || curr.description,
           price: (m.suggestedPricePaise / 100).toFixed(2),
           dietary: m.dietary,
+          servingLabel: m.servingLabel ?? curr.servingLabel,
+          caloriesKcal: m.nutrition?.caloriesKcal != null ? String(m.nutrition.caloriesKcal) : curr.caloriesKcal,
+          proteinG: m.nutrition?.proteinG != null ? String(m.nutrition.proteinG) : curr.proteinG,
+          carbsG: m.nutrition?.carbsG != null ? String(m.nutrition.carbsG) : curr.carbsG,
+          fatG: m.nutrition?.fatG != null ? String(m.nutrition.fatG) : curr.fatG,
+          fiberG: m.nutrition?.fiberG != null ? String(m.nutrition.fiberG) : curr.fiberG,
           preparationMinutes: m.preparationMinutes ? String(m.preparationMinutes) : curr.preparationMinutes,
           categoryId: matchedCat?._id ?? curr.categoryId,
           hiName: m.translations?.hi?.name ?? curr.hiName,
@@ -664,6 +696,40 @@ export default function MenuPage() {
                 <span style={{ fontWeight: 600 }}>Chef’s Recommendation</span>
               </label>
             </div>
+
+            <details style={{ padding: '10px 14px', background: 'var(--paper-elevated)', borderRadius: 10, border: '1px solid var(--line)' }}>
+              <summary style={{ fontSize: 13, fontWeight: 650, cursor: 'pointer', color: 'var(--ink)' }}>
+                Serving Quantity &amp; Nutrition Values (Optional)
+              </summary>
+              <div className="form-grid" style={{ marginTop: 12 }}>
+                <div className="field">
+                  <label htmlFor="item-serving">Serving / Quantity <span className="muted">(e.g. 100g, 2 pcs, 300 ml)</span></label>
+                  <input id="item-serving" className="input" maxLength={40} value={form.servingLabel} onChange={(e) => update('servingLabel', e.target.value)} placeholder="e.g. 100g or 2 pcs" />
+                </div>
+                <div className="toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  <div className="field" style={{ flex: '1 1 110px' }}>
+                    <label htmlFor="item-kcal">Calories (kcal)</label>
+                    <input id="item-kcal" className="input" type="number" min="0" max="10000" step="1" value={form.caloriesKcal} onChange={(e) => update('caloriesKcal', e.target.value)} placeholder="e.g. 240" />
+                  </div>
+                  <div className="field" style={{ flex: '1 1 100px' }}>
+                    <label htmlFor="item-protein">Protein (g)</label>
+                    <input id="item-protein" className="input" type="number" min="0" max="1000" step="0.1" value={form.proteinG} onChange={(e) => update('proteinG', e.target.value)} placeholder="e.g. 12.5" />
+                  </div>
+                  <div className="field" style={{ flex: '1 1 100px' }}>
+                    <label htmlFor="item-carbs">Carbs (g)</label>
+                    <input id="item-carbs" className="input" type="number" min="0" max="1000" step="0.1" value={form.carbsG} onChange={(e) => update('carbsG', e.target.value)} />
+                  </div>
+                  <div className="field" style={{ flex: '1 1 100px' }}>
+                    <label htmlFor="item-fat">Fat (g)</label>
+                    <input id="item-fat" className="input" type="number" min="0" max="1000" step="0.1" value={form.fatG} onChange={(e) => update('fatG', e.target.value)} />
+                  </div>
+                  <div className="field" style={{ flex: '1 1 100px' }}>
+                    <label htmlFor="item-fiber">Fiber (g)</label>
+                    <input id="item-fiber" className="input" type="number" min="0" max="1000" step="0.1" value={form.fiberG} onChange={(e) => update('fiberG', e.target.value)} />
+                  </div>
+                </div>
+              </div>
+            </details>
 
             <details style={{ padding: '10px 14px', background: 'var(--paper-elevated)', borderRadius: 10, border: '1px solid var(--line)' }}>
               <summary style={{ fontSize: 13, fontWeight: 650, cursor: 'pointer', color: 'var(--ink)' }}>

@@ -30,6 +30,7 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [customPrices, setCustomPrices] = useState<Record<string, string>>({});
   const [customDescriptions, setCustomDescriptions] = useState<Record<string, string>>({});
+  const [customServings, setCustomServings] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
 
   const catalogQuery = useQuery({
@@ -114,10 +115,12 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
           pricePaise = parsed;
         }
         const rawDescription = customDescriptions[masterItemId];
+        const rawServing = customServings[masterItemId];
         return {
           masterItemId,
           ...(pricePaise !== undefined ? { pricePaise } : {}),
-          ...(rawDescription !== undefined ? { description: rawDescription.trim() } : {})
+          ...(rawDescription !== undefined ? { description: rawDescription.trim() } : {}),
+          ...(rawServing !== undefined ? { servingLabel: rawServing.trim() } : {})
         };
       });
       return api.post<ImportResponse>('/master-menu/import', { items: payloadItems });
@@ -255,6 +258,11 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
                           Used by {item.importCount} {item.importCount === 1 ? 'kitchen' : 'kitchens'}
                         </span>
                       )}
+                      {item.nutrition?.caloriesKcal != null && (
+                        <span className="pill gray" style={{ fontSize: 10, fontWeight: 650 }}>
+                          {item.servingLabel ? `${item.servingLabel} · ` : ''}{item.nutrition.caloriesKcal} kcal{item.nutrition.proteinG != null ? ` · ${item.nutrition.proteinG}g P` : ''}
+                        </span>
+                      )}
                       {item.alreadyInMenu && (
                         <span className="pill green" style={{ fontSize: 10, fontWeight: 750 }}>
                           ✓ In menu
@@ -288,9 +296,26 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
                 </div>
 
                 <div
-                  style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <input
+                    type="text"
+                    maxLength={40}
+                    className="input"
+                    disabled={Boolean(item.alreadyInMenu)}
+                    value={customServings[item._id] ?? item.servingLabel ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomServings((prev) => ({ ...prev, [item._id]: val }));
+                      if (!isSelected && !item.alreadyInMenu) {
+                        setSelectedIds((prev) => new Set(prev).add(item._id));
+                      }
+                    }}
+                    placeholder="Qty (e.g. 100g)"
+                    title="Serving quantity / weight"
+                    style={{ width: 92, height: 32, padding: '4px 8px', fontSize: 12 }}
+                  />
                   <span className="muted" style={{ fontSize: 12 }}>₹</span>
                   <input
                     type="number"

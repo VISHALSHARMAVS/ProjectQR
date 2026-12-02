@@ -268,7 +268,10 @@ async function refreshMasterMenu() {
     const idCell = el('td', item.ean);
     idCell.style.fontFamily = 'monospace';
     const dishCell = document.createElement('td');
-    dishCell.append(el('strong', item.name), el('div', item.defaultCategoryName, 'muted'));
+    const subParts = [item.defaultCategoryName];
+    if (item.servingLabel) subParts.push(item.servingLabel);
+    if (item.nutrition && item.nutrition.caloriesKcal != null) subParts.push(`${item.nutrition.caloriesKcal} kcal`);
+    dishCell.append(el('strong', item.name), el('div', subParts.join(' · '), 'muted'));
     const dietCell = el('td', item.dietary);
     const suggested = `₹${(item.suggestedPricePaise / 100).toFixed(0)}`;
     const avg = item.avgAdoptedPricePaise ? ` (Avg ₹${(item.avgAdoptedPricePaise / 100).toFixed(0)})` : '';
@@ -300,6 +303,12 @@ function openMasterForm(item = null) {
   $('master-category').value = item ? item.defaultCategoryName : '';
   $('master-dietary').value = item ? item.dietary : 'VEG';
   $('master-price').value = item ? String((item.suggestedPricePaise / 100).toFixed(2)) : '';
+  $('master-serving').value = item ? (item.servingLabel || '') : '';
+  $('master-kcal').value = item?.nutrition?.caloriesKcal != null ? String(item.nutrition.caloriesKcal) : '';
+  $('master-protein').value = item?.nutrition?.proteinG != null ? String(item.nutrition.proteinG) : '';
+  $('master-carbs').value = item?.nutrition?.carbsG != null ? String(item.nutrition.carbsG) : '';
+  $('master-fat').value = item?.nutrition?.fatG != null ? String(item.nutrition.fatG) : '';
+  $('master-fiber').value = item?.nutrition?.fiberG != null ? String(item.nutrition.fiberG) : '';
   $('master-prep').value = item && item.preparationMinutes ? String(item.preparationMinutes) : '';
   $('master-hi').value = item?.translations?.hi?.name || '';
   $('master-mr').value = item?.translations?.mr?.name || '';
@@ -394,11 +403,23 @@ $('master-form').addEventListener('submit', async (event) => {
     const priceRupees = Number($('master-price').value);
     if (!Number.isFinite(priceRupees) || priceRupees < 0) throw new Error('Enter a valid suggested price in rupees.');
     const prepRaw = $('master-prep').value.trim();
+    const numOrNull = (id) => {
+      const raw = $(id).value.trim();
+      return raw === '' ? null : Number(raw);
+    };
     const tags = $('master-tags').value.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
     const payload = {
       name: $('master-name').value.trim(),
       defaultCategoryName: $('master-category').value.trim(),
       dietary: $('master-dietary').value,
+      servingLabel: $('master-serving').value.trim(),
+      nutrition: {
+        caloriesKcal: numOrNull('master-kcal'),
+        proteinG: numOrNull('master-protein'),
+        carbsG: numOrNull('master-carbs'),
+        fatG: numOrNull('master-fat'),
+        fiberG: numOrNull('master-fiber')
+      },
       suggestedPricePaise: Math.round(priceRupees * 100),
       preparationMinutes: prepRaw ? Number(prepRaw) : null,
       hiName: $('master-hi').value.trim(),

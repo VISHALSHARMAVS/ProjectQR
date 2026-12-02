@@ -383,6 +383,14 @@ async function main(): Promise<void> {
     description: z.string().trim().max(500).default(''),
     defaultCategoryName: z.string().trim().min(1).max(80),
     dietary: z.enum(['VEG', 'NON_VEG', 'EGG']).default('VEG'),
+    servingLabel: z.string().trim().max(40).default(''),
+    nutrition: z.object({
+      caloriesKcal: z.number().min(0).max(10000).nullable().default(null),
+      proteinG: z.number().min(0).max(1000).nullable().default(null),
+      carbsG: z.number().min(0).max(1000).nullable().default(null),
+      fatG: z.number().min(0).max(1000).nullable().default(null),
+      fiberG: z.number().min(0).max(1000).nullable().default(null)
+    }).optional(),
     suggestedPricePaise: z.number().int().min(0).max(100_000_000),
     preparationMinutes: z.number().int().min(1).max(600).nullable().default(null),
     cuisineTags: z.array(z.string().trim().toLowerCase().min(1).max(40)).max(20).default([]),
