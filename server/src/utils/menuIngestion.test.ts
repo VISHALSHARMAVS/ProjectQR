@@ -3,6 +3,7 @@ import {
   analyzeMenuCandidates,
   dishSimilarity,
   normalizeDishKey,
+  parsePdfMenuText,
   parseSpreadsheetMenu
 } from './menuIngestion.js';
 
@@ -58,5 +59,54 @@ describe('Menu Ingestion & DIN Deduplication', () => {
     const paneer = candidates.find((c) => c.canonicalName === 'Panner Butter Masala');
     expect(paneer?.matchStatus).toBe('NEW_DISH');
     expect(paneer?.suggestedDin).toBe('49');
+  });
+
+  it('ignores contact noise, protects 65-dishes, and pairs 2-line PDF dish+price blocks', () => {
+    const samplePdfText = [
+      'Chinese Starters',
+      'Baby Corn With Mushroom',
+      '190/-',
+      'Gobi 65',
+      '160',
+      'Mushroom Manchurian Gravy/ Dry',
+      '₹ 180',
+      'Paneer 65   210',
+      '665/ 199',
+      'Feel free to contact us',
+      'Call Restaurant at: 98230 12200',
+      'Call Reception at: 444'
+    ].join('\n');
+
+    const rows = parsePdfMenuText(samplePdfText);
+    expect(rows).toEqual([
+      {
+        rawName: 'Baby Corn With Mushroom',
+        category: 'Chinese Starters',
+        dietary: 'VEG',
+        pricePaise: 19000,
+        description: ''
+      },
+      {
+        rawName: 'Gobi 65',
+        category: 'Chinese Starters',
+        dietary: 'VEG',
+        pricePaise: 16000,
+        description: ''
+      },
+      {
+        rawName: 'Mushroom Manchurian Gravy/ Dry',
+        category: 'Chinese Starters',
+        dietary: 'VEG',
+        pricePaise: 18000,
+        description: ''
+      },
+      {
+        rawName: 'Paneer 65',
+        category: 'Chinese Starters',
+        dietary: 'VEG',
+        pricePaise: 21000,
+        description: ''
+      }
+    ]);
   });
 });
