@@ -43,6 +43,45 @@
             <div class="wide"><button class="button" type="submit" disabled>Save Mesa price</button></div>
           </form>
         </section>
+        <section class="card">
+          <div class="row between">
+            <div>
+              <h2>Master Menu Catalog</h2>
+              <p>Add or edit standardized dishes and Dish Identification Numbers (1, 2, 3...) available for all restaurants to import.</p>
+            </div>
+            <div class="filters">
+              <label class="search-label" for="master-search">Search<input id="master-search" placeholder="Dish ID, name, or category" maxlength="80" autocomplete="off" /></label>
+              <button id="master-new-btn" class="button" type="button">+ Add master dish</button>
+            </div>
+          </div>
+          <form id="master-form" class="grid hidden" style="margin-top: 12px; padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px;">
+            <label>Dish Identification Number<span class="field-help">Sequential ID (e.g. 48) or barcode. Locked after creation.</span><input id="master-ean" required maxlength="32" /></label>
+            <label>Dish name<input id="master-name" required maxlength="120" placeholder="e.g. Bharli Vangi" /></label>
+            <label>Category<input id="master-category" required maxlength="80" placeholder="e.g. Maharashtrian &amp; Dhaba Specials" /></label>
+            <label>Dietary<select id="master-dietary"><option value="VEG">Pure Veg</option><option value="NON_VEG">Non-Veg</option><option value="EGG">Contains Egg</option></select></label>
+            <label>Suggested price (₹)<input id="master-price" type="number" min="0" step="0.01" required /></label>
+            <label>Prep time (mins)<input id="master-prep" type="number" min="1" max="600" placeholder="Optional" /></label>
+            <label>Hindi name<input id="master-hi" maxlength="120" placeholder="Optional" /></label>
+            <label>Marathi name<input id="master-mr" maxlength="120" placeholder="Optional" /></label>
+            <label class="wide">Description<input id="master-desc" maxlength="500" placeholder="Short description of the dish" /></label>
+            <label class="wide">Cuisine tags (comma-separated)<input id="master-tags" placeholder="e.g. igatpuri-popular, maharashtrian, pure-veg" /></label>
+            <div class="row wide" style="gap: 16px;">
+              <label style="display:flex;align-items:center;gap:6px;"><input id="master-jain" type="checkbox" /> Jain option available</label>
+              <label style="display:flex;align-items:center;gap:6px;"><input id="master-packaged" type="checkbox" /> Packaged / Retail barcode</label>
+              <label style="display:flex;align-items:center;gap:6px;"><input id="master-active" type="checkbox" checked /> Active</label>
+            </div>
+            <div class="row wide">
+              <button id="master-save" class="button" type="submit">Save master dish</button>
+              <button id="master-cancel" class="button secondary" type="button">Cancel</button>
+            </div>
+          </form>
+          <div class="table-wrap" style="margin-top: 12px;">
+            <table>
+              <thead><tr><th>Dish ID</th><th>Dish &amp; Category</th><th>Dietary</th><th>Suggested / Avg ₹</th><th>Usage</th><th>Status</th><th>Manage</th></tr></thead>
+              <tbody id="master-menu-body"></tbody>
+            </table>
+          </div>
+        </section>
         <section class="card"><h2>Recent admin changes</h2><p>Review who or what changed, why, and the saved before and after values.</p><div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Reason</th><th>Change details</th></tr></thead><tbody id="audit"></tbody></table></div></section>
       </section>
       <dialog id="access-dialog" class="access-dialog" aria-labelledby="access-title">

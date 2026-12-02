@@ -12,6 +12,7 @@ import { Restaurant } from './models/Restaurant.js';
 import { User } from './models/User.js';
 import { Plan } from './models/Plan.js';
 import { Subscription, subscriptionStatuses, type SubscriptionDoc } from './models/Subscription.js';
+import { MasterMenuItem } from './models/MasterMenuItem.js';
 import { PlatformAdminAudit } from './models/PlatformAdminAudit.js';
 import { verifyPassword } from './services/password.js';
 import { DEFAULT_SUBSCRIPTION_PLAN_KEY, ensureDefaultSubscriptionPlan } from './services/subscriptionPricing.js';
@@ -374,6 +375,109 @@ async function main(): Promise<void> {
       const page = Math.max(0, Math.min(100_000, Number.parseInt(String(req.query.page || '0'), 10) || 0));
       const events = await PlatformAdminAudit.find().sort({ createdAt: -1 }).skip(page * 50).limit(50).lean();
       res.json({ events, page, pageSize: 50 });
+    } catch (error) { next(error); }
+  });
+
+  const masterMenuBaseSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(500).default(''),
+    defaultCategoryName: z.string().trim().min(1).max(80),
+    dietary: z.enum(['VEG', 'NON_VEG', 'EGG']).default('VEG'),
+    suggestedPricePaise: z.number().int().min(0).max(100_000_000),
+    preparationMinutes: z.number().int().min(1).max(600).nullable().default(null),
+    cuisineTags: z.array(z.string().trim().toLowerCase().min(1).max(40)).max(20).default([]),
+    jainAvailable: z.boolean().default(false),
+    isPackagedGood: z.boolean().default(false),
+    active: z.boolean().default(true),
+    hiName: z.string().trim().max(120).default(''),
+    mrName: z.string().trim().max(120).default('')
+  });
+
+  const masterMenuCreateSchema = masterMenuBaseSchema.extend({
+    ean: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{1,32}$/, 'Dish Identification Number must be 1–32 alphanumeric characters.')
+  }).strict();
+
+  const masterMenuUpdateSchema = masterMenuBaseSchema.partial().strict();
+
+  api.get('/master-menu', async (req, res, next) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const filter: Record<string, unknown> = {};
+      if (q) {
+        const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(escaped, 'i');
+        filter.$or = [{ ean: regex }, { name: regex }, { defaultCategoryName: regex }];
+      }
+      const [items, allEans] = await Promise.all([
+        MasterMenuItem.find(filter).sort({ popularityScore: -1, defaultCategoryName: 1, name: 1 }).limit(300).lean(),
+        MasterMenuItem.find().select('ean').lean()
+      ]);
+      const maxNumeric = allEans.reduce((max, row) => {
+        return /^\d+$/.test(row.ean) && row.ean.length <= 6 ? Math.max(max, Number(row.ean)) : max;
+      }, 0);
+      res.json({ items, nextDishNumber: String(maxNumeric + 1) });
+    } catch (error) { next(error); }
+  });
+
+  api.post('/master-menu', async (req, res, next) => {
+    try {
+      const parsed = masterMenuCreateSchema.safeParse(req.body);
+      if (!parsed.success) return void res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the master dish details.' });
+      const { hiName, mrName, ...rest } = parsed.data;
+      const item = await MasterMenuItem.create({
+        ...rest,
+        translations: { hi: { name: hiName, description: '' }, mr: { name: mrName, description: '' } }
+      });
+      await new PlatformAdminAudit({
+        actor: 'local-platform-admin',
+        action: 'master_menu.created',
+        targetType: 'master_menu_item',
+        targetId: item.ean,
+        reason: `Added master dish "${item.name}" (#${item.ean})`,
+        before: null,
+        after: { ean: item.ean, name: item.name, suggestedPricePaise: item.suggestedPricePaise },
+        requestId: req.get('x-request-id') || ''
+      }).save();
+      res.status(201).json({ item });
+    } catch (error) { next(error); }
+  });
+
+  api.patch('/master-menu/:id', async (req, res, next) => {
+    try {
+      if (!Types.ObjectId.isValid(req.params.id)) return void res.status(404).json({ error: 'Master dish not found.' });
+      if (req.body && typeof req.body === 'object' && 'ean' in req.body) {
+        return void res.status(409).json({ error: 'Dish Identification Number cannot be changed once assigned.' });
+      }
+      const parsed = masterMenuUpdateSchema.safeParse(req.body);
+      if (!parsed.success || Object.keys(parsed.data).length === 0) {
+        return void res.status(400).json({ error: parsed.success ? 'Provide at least one field to update.' : parsed.error.issues[0]?.message || 'Invalid master dish update.' });
+      }
+      const before = await MasterMenuItem.findById(req.params.id).lean();
+      if (!before) return void res.status(404).json({ error: 'Master dish not found.' });
+
+      const { hiName, mrName, ...rest } = parsed.data;
+      const updateSet: Record<string, unknown> = { ...rest };
+      if (hiName !== undefined) updateSet['translations.hi.name'] = hiName;
+      if (mrName !== undefined) updateSet['translations.mr.name'] = mrName;
+
+      const updated = await MasterMenuItem.findByIdAndUpdate(
+        req.params.id,
+        { $set: updateSet },
+        { returnDocument: 'after', runValidators: true }
+      ).lean();
+
+      await new PlatformAdminAudit({
+        actor: 'local-platform-admin',
+        action: 'master_menu.updated',
+        targetType: 'master_menu_item',
+        targetId: before.ean,
+        reason: `Updated master dish "${updated?.name ?? before.name}" (#${before.ean})`,
+        before: { name: before.name, suggestedPricePaise: before.suggestedPricePaise, active: before.active },
+        after: updated ? { name: updated.name, suggestedPricePaise: updated.suggestedPricePaise, active: updated.active } : null,
+        requestId: req.get('x-request-id') || ''
+      }).save();
+
+      res.json({ item: updated });
     } catch (error) { next(error); }
   });
 

@@ -3,6 +3,9 @@ let page = 0;
 let total = 0;
 let pageSize = 25;
 let searchTimer;
+let masterSearchTimer;
+let editingMasterId = null;
+let nextMasterDishNumber = '1';
 let restaurantRequest = 0;
 let selectedRestaurant = null;
 
@@ -254,11 +257,66 @@ async function refreshAudit() {
   }
 }
 
+async function refreshMasterMenu() {
+  const q = $('master-search').value.trim();
+  const data = await api(`/master-menu${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+  nextMasterDishNumber = data.nextDishNumber || '1';
+  const body = $('master-menu-body');
+  body.replaceChildren();
+  for (const item of data.items) {
+    const row = document.createElement('tr');
+    const idCell = el('td', item.ean);
+    idCell.style.fontFamily = 'monospace';
+    const dishCell = document.createElement('td');
+    dishCell.append(el('strong', item.name), el('div', item.defaultCategoryName, 'muted'));
+    const dietCell = el('td', item.dietary);
+    const suggested = `₹${(item.suggestedPricePaise / 100).toFixed(0)}`;
+    const avg = item.avgAdoptedPricePaise ? ` (Avg ₹${(item.avgAdoptedPricePaise / 100).toFixed(0)})` : '';
+    const priceCell = el('td', `${suggested}${avg}`);
+    const usageCell = el('td', `${item.importCount || 0} imports · ${item.orderCount || 0} orders`);
+    const statusCell = el('td', item.active ? 'Active' : 'Hidden');
+    const manageCell = document.createElement('td');
+    const editBtn = el('button', 'Edit', 'button secondary small');
+    editBtn.type = 'button';
+    editBtn.addEventListener('click', () => openMasterForm(item));
+    manageCell.append(editBtn);
+    row.append(idCell, dishCell, dietCell, priceCell, usageCell, statusCell, manageCell);
+    body.append(row);
+  }
+  if (!data.items.length) {
+    const row = document.createElement('tr');
+    const cell = el('td', 'No master dishes match your search.');
+    cell.colSpan = 7;
+    row.append(cell);
+    body.append(row);
+  }
+}
+
+function openMasterForm(item = null) {
+  editingMasterId = item ? item._id : null;
+  $('master-ean').value = item ? item.ean : nextMasterDishNumber;
+  $('master-ean').disabled = Boolean(item);
+  $('master-name').value = item ? item.name : '';
+  $('master-category').value = item ? item.defaultCategoryName : '';
+  $('master-dietary').value = item ? item.dietary : 'VEG';
+  $('master-price').value = item ? String((item.suggestedPricePaise / 100).toFixed(2)) : '';
+  $('master-prep').value = item && item.preparationMinutes ? String(item.preparationMinutes) : '';
+  $('master-hi').value = item?.translations?.hi?.name || '';
+  $('master-mr').value = item?.translations?.mr?.name || '';
+  $('master-desc').value = item ? (item.description || '') : '';
+  $('master-tags').value = item && Array.isArray(item.cuisineTags) ? item.cuisineTags.join(', ') : '';
+  $('master-jain').checked = Boolean(item?.jainAvailable);
+  $('master-packaged').checked = Boolean(item?.isPackagedGood);
+  $('master-active').checked = item ? Boolean(item.active) : true;
+  $('master-form').classList.remove('hidden');
+  $('master-name').focus();
+}
+
 async function refreshAll() {
   try {
     const status = await api('/status');
     if (status.version !== 2) throw new Error('Admin page and server versions do not match.');
-    await Promise.all([refreshOverview(), refreshPricing(), refreshRestaurants(), refreshAudit()]);
+    await Promise.all([refreshOverview(), refreshPricing(), refreshRestaurants(), refreshMasterMenu(), refreshAudit()]);
   } catch (error) {
     const text = error.message.includes('/status:') || error.message.includes('versions do not match')
       ? 'The admin server is outdated or still running old code. Stop it with Ctrl+C, run npm run admin:local -w server again, then refresh this page.'
@@ -318,6 +376,49 @@ $('pricing-form').addEventListener('submit', async (event) => {
     $('pricing-reason').value = '';
     message('Mesa price settings saved. Existing restaurants keep their saved price.');
     await Promise.all([refreshPricing(), refreshAudit()]);
+  } catch (error) { message(error.message, true); }
+  finally { submit.disabled = false; }
+});
+
+$('master-search').addEventListener('input', () => {
+  clearTimeout(masterSearchTimer);
+  masterSearchTimer = setTimeout(() => { void refreshMasterMenu().catch((error) => message(error.message, true)); }, 300);
+});
+$('master-new-btn').addEventListener('click', () => openMasterForm(null));
+$('master-cancel').addEventListener('click', () => { editingMasterId = null; $('master-form').classList.add('hidden'); });
+$('master-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = $('master-save');
+  submit.disabled = true;
+  try {
+    const priceRupees = Number($('master-price').value);
+    if (!Number.isFinite(priceRupees) || priceRupees < 0) throw new Error('Enter a valid suggested price in rupees.');
+    const prepRaw = $('master-prep').value.trim();
+    const tags = $('master-tags').value.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const payload = {
+      name: $('master-name').value.trim(),
+      defaultCategoryName: $('master-category').value.trim(),
+      dietary: $('master-dietary').value,
+      suggestedPricePaise: Math.round(priceRupees * 100),
+      preparationMinutes: prepRaw ? Number(prepRaw) : null,
+      hiName: $('master-hi').value.trim(),
+      mrName: $('master-mr').value.trim(),
+      description: $('master-desc').value.trim(),
+      cuisineTags: tags,
+      jainAvailable: $('master-jain').checked,
+      isPackagedGood: $('master-packaged').checked,
+      active: $('master-active').checked
+    };
+    if (editingMasterId) {
+      await api(`/master-menu/${encodeURIComponent(editingMasterId)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      message(`Updated master dish "${payload.name}".`);
+    } else {
+      await api('/master-menu', { method: 'POST', body: JSON.stringify({ ...payload, ean: $('master-ean').value.trim().toUpperCase() }) });
+      message(`Added master dish "${payload.name}".`);
+    }
+    editingMasterId = null;
+    $('master-form').classList.add('hidden');
+    await Promise.all([refreshMasterMenu(), refreshAudit()]);
   } catch (error) { message(error.message, true); }
   finally { submit.disabled = false; }
 });
