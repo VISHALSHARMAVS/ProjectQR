@@ -411,6 +411,156 @@ $('master-search').addEventListener('input', () => {
 });
 $('master-new-btn').addEventListener('click', () => openMasterForm(null));
 $('master-cancel').addEventListener('click', () => { editingMasterId = null; $('master-form').classList.add('hidden'); });
+
+let ingestCandidates = [];
+let ingestFileName = '';
+
+$('master-upload-btn').addEventListener('click', () => {
+  $('master-form').classList.add('hidden');
+  $('master-ingest-panel').classList.toggle('hidden');
+});
+
+$('ingest-close-btn').addEventListener('click', () => {
+  $('master-ingest-panel').classList.add('hidden');
+});
+
+function renderIngestPreview() {
+  const body = $('ingest-preview-body');
+  body.textContent = '';
+  for (const cand of ingestCandidates) {
+    const tr = document.createElement('tr');
+
+    const statusTd = document.createElement('td');
+    const badgeClass = cand.matchStatus === 'MATCHED_EXISTING' ? 'ok' : cand.matchStatus === 'REVIEW_SIMILAR' ? 'warn' : 'muted';
+    const statusLabel = cand.matchStatus === 'MATCHED_EXISTING'
+      ? `Matched #${cand.matchedEan} (${Math.round(cand.similarityScore * 100)}%)`
+      : cand.matchStatus === 'REVIEW_SIMILAR'
+        ? `Similar to #${cand.matchedEan} (${cand.matchedName})`
+        : 'New Dish';
+    statusTd.append(el('span', statusLabel, `badge ${badgeClass}`));
+    if (cand.rawVariants.length > 0) {
+      statusTd.append(el('div', `Seen: ${cand.rawVariants.join(', ')} (${cand.occurrences}x)`, 'muted small'));
+    }
+
+    const nameTd = document.createElement('td');
+    const nameInput = document.createElement('input');
+    nameInput.value = cand.canonicalName;
+    nameInput.style.minWidth = '150px';
+    nameInput.addEventListener('input', () => { cand.canonicalName = nameInput.value; });
+    nameTd.append(nameInput);
+
+    const catTd = document.createElement('td');
+    const catInput = document.createElement('input');
+    catInput.value = cand.category;
+    catInput.style.minWidth = '120px';
+    catInput.addEventListener('input', () => { cand.category = catInput.value; });
+    catTd.append(catInput);
+
+    const dietTd = document.createElement('td');
+    const dietSel = document.createElement('select');
+    for (const [val, label] of [['VEG', 'Veg'], ['NON_VEG', 'Non-Veg'], ['EGG', 'Egg']]) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      if (cand.dietary === val) opt.selected = true;
+      dietSel.append(opt);
+    }
+    dietSel.addEventListener('change', () => { cand.dietary = dietSel.value; });
+    dietTd.append(dietSel);
+
+    const priceTd = document.createElement('td');
+    const priceInput = document.createElement('input');
+    priceInput.type = 'number';
+    priceInput.min = '0';
+    priceInput.step = '0.01';
+    priceInput.style.width = '80px';
+    priceInput.value = (cand.suggestedPricePaise / 100).toFixed(2);
+    priceInput.addEventListener('input', () => {
+      const v = Number(priceInput.value);
+      cand.suggestedPricePaise = Number.isFinite(v) && v >= 0 ? Math.round(v * 100) : 0;
+    });
+    priceTd.append(priceInput);
+
+    const dinTd = document.createElement('td');
+    dinTd.append(el('span', `#${cand.suggestedDin}`, 'mono'));
+
+    const actionTd = document.createElement('td');
+    const actionSel = document.createElement('select');
+    const options = cand.matchedMasterId
+      ? [['merge', `Merge alias → #${cand.matchedEan}`], ['create', 'Create New DIN'], ['skip', 'Skip']]
+      : [['create', `Create DIN #${cand.suggestedDin}`], ['skip', 'Skip']];
+    for (const [val, label] of options) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      if (cand.recommendedAction === val) opt.selected = true;
+      actionSel.append(opt);
+    }
+    actionSel.addEventListener('change', () => { cand.recommendedAction = actionSel.value; });
+    actionTd.append(actionSel);
+
+    tr.append(statusTd, nameTd, catTd, dietTd, priceTd, dinTd, actionTd);
+    body.append(tr);
+  }
+}
+
+$('ingest-upload-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const fileInput = $('ingest-file-input');
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) return message('Choose a .pdf, .xlsx, .xls, or .csv file first.', true);
+  const btn = $('ingest-analyze-btn');
+  btn.disabled = true;
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/admin/master-menu/ingest-preview', { method: 'POST', body: formData, credentials: 'same-origin' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to analyze menu file.');
+    ingestCandidates = data.candidates || [];
+    ingestFileName = data.fileName || file.name;
+    $('ingest-summary').textContent = `Parsed ${data.totalRows} rows from "${ingestFileName}": ${data.summary.matched} matched existing DINs, ${data.summary.review} similar for review, ${data.summary.newDishes} new dishes.`;
+    renderIngestPreview();
+    $('ingest-results').classList.remove('hidden');
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('ingest-commit-btn').addEventListener('click', async () => {
+  if (ingestCandidates.length === 0) return;
+  const btn = $('ingest-commit-btn');
+  btn.disabled = true;
+  try {
+    const payload = {
+      fileName: ingestFileName,
+      items: ingestCandidates.map((c) => ({
+        action: c.recommendedAction,
+        matchedMasterId: c.matchedMasterId,
+        ean: c.suggestedDin,
+        name: c.canonicalName.trim(),
+        defaultCategoryName: c.category.trim() || 'General Menu',
+        dietary: c.dietary,
+        suggestedPricePaise: c.suggestedPricePaise,
+        description: c.description || '',
+        rawVariants: c.rawVariants || []
+      }))
+    };
+    const res = await api('/master-menu/ingest-commit', { method: 'POST', body: JSON.stringify(payload) });
+    message(`Master Menu updated: ${res.createdCount} created, ${res.mergedCount} merged as aliases, ${res.skippedCount} skipped.`);
+    ingestCandidates = [];
+    $('ingest-results').classList.add('hidden');
+    $('master-ingest-panel').classList.add('hidden');
+    $('ingest-file-input').value = '';
+    await Promise.all([refreshMasterMenu(), refreshAudit()]);
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('master-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const submit = $('master-save');

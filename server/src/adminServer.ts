@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import multer from 'multer';
 import session from 'express-session';
 import mongoose, { Types } from 'mongoose';
 import { rateLimit } from 'express-rate-limit';
@@ -16,6 +17,9 @@ import { MasterMenuItem } from './models/MasterMenuItem.js';
 import { PlatformAdminAudit } from './models/PlatformAdminAudit.js';
 import { verifyPassword } from './services/password.js';
 import { DEFAULT_SUBSCRIPTION_PLAN_KEY, ensureDefaultSubscriptionPlan } from './services/subscriptionPricing.js';
+import { analyzeMenuCandidates, parsePdfMenu, parseSpreadsheetMenu } from './utils/menuIngestion.js';
+
+const menuUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PLATFORM_ADMIN_PORT || 4174);
@@ -486,6 +490,153 @@ async function main(): Promise<void> {
       }).save();
 
       res.json({ item: updated });
+    } catch (error) { next(error); }
+  });
+
+  api.post('/master-menu/ingest-preview', menuUpload.single('file'), async (req, res, next) => {
+    try {
+      const file = req.file;
+      if (!file) return void res.status(400).json({ error: 'Attach a PDF, Excel (.xlsx/.xls), or CSV menu file.' });
+
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      let parsedRows;
+      if (ext === '.pdf' || file.mimetype === 'application/pdf') {
+        parsedRows = await parsePdfMenu(file.buffer);
+      } else if (['.xlsx', '.xls', '.csv'].includes(ext) || /spreadsheet|excel|csv/i.test(file.mimetype || '')) {
+        parsedRows = parseSpreadsheetMenu(file.buffer);
+      } else {
+        return void res.status(400).json({ error: 'Unsupported file type. Upload a .pdf, .xlsx, .xls, or .csv file.' });
+      }
+
+      if (parsedRows.length === 0) {
+        return void res.status(400).json({
+          error: 'No dish rows with recognizable names/prices were found in this file. Ensure PDFs are text-based (not scanned images) or spreadsheets have dish name and price columns.'
+        });
+      }
+
+      const existing = await MasterMenuItem.find()
+        .select('ean name aliases defaultCategoryName dietary suggestedPricePaise importCount popularityScore')
+        .lean();
+
+      const maxNumeric = existing.reduce((max, row) => {
+        return /^\d+$/.test(row.ean) && row.ean.length <= 6 ? Math.max(max, Number(row.ean)) : max;
+      }, 0);
+
+      const candidates = analyzeMenuCandidates(
+        parsedRows,
+        existing.map((item) => ({
+          _id: String(item._id),
+          ean: item.ean,
+          name: item.name,
+          aliases: Array.isArray(item.aliases) ? item.aliases : [],
+          defaultCategoryName: item.defaultCategoryName,
+          dietary: item.dietary,
+          suggestedPricePaise: item.suggestedPricePaise,
+          importCount: item.importCount,
+          popularityScore: item.popularityScore
+        })),
+        maxNumeric + 1
+      );
+
+      res.json({
+        fileName: file.originalname,
+        totalRows: parsedRows.length,
+        summary: {
+          matched: candidates.filter((c) => c.matchStatus === 'MATCHED_EXISTING').length,
+          review: candidates.filter((c) => c.matchStatus === 'REVIEW_SIMILAR').length,
+          newDishes: candidates.filter((c) => c.matchStatus === 'NEW_DISH').length
+        },
+        candidates
+      });
+    } catch (error) { next(error); }
+  });
+
+  const ingestCommitSchema = z.object({
+    fileName: z.string().trim().max(200).optional().default('menu-upload'),
+    items: z.array(z.object({
+      action: z.enum(['create', 'merge', 'skip']),
+      matchedMasterId: z.string().optional().nullable(),
+      ean: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{1,32}$/).optional(),
+      name: z.string().trim().min(2).max(120),
+      defaultCategoryName: z.string().trim().min(1).max(80),
+      dietary: z.enum(['VEG', 'NON_VEG', 'EGG']).default('VEG'),
+      suggestedPricePaise: z.number().int().min(0).max(100000000),
+      description: z.string().trim().max(500).optional().default(''),
+      rawVariants: z.array(z.string().trim().min(1).max(120)).optional().default([])
+    })).min(1).max(500)
+  });
+
+  api.post('/master-menu/ingest-commit', async (req, res, next) => {
+    try {
+      const parsed = ingestCommitSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return void res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid menu ingestion payload.' });
+      }
+
+      const existingAll = await MasterMenuItem.find().select('ean').lean();
+      const usedEans = new Set(existingAll.map((r) => r.ean));
+      let nextNum = existingAll.reduce((max, r) => (/^\d+$/.test(r.ean) && r.ean.length <= 6 ? Math.max(max, Number(r.ean)) : max), 0) + 1;
+
+      let createdCount = 0;
+      let mergedCount = 0;
+      let skippedCount = 0;
+
+      for (const entry of parsed.data.items) {
+        if (entry.action === 'skip') {
+          skippedCount += 1;
+          continue;
+        }
+
+        if (entry.action === 'merge' && entry.matchedMasterId && Types.ObjectId.isValid(entry.matchedMasterId)) {
+          const aliasSet = Array.from(new Set([entry.name, ...entry.rawVariants].map((v) => v.trim()).filter(Boolean)));
+          const updated = await MasterMenuItem.findByIdAndUpdate(
+            entry.matchedMasterId,
+            aliasSet.length > 0 ? { $addToSet: { aliases: { $each: aliasSet } } } : {},
+            { returnDocument: 'after' }
+          );
+          if (updated) {
+            mergedCount += 1;
+            continue;
+          }
+        }
+
+        // Create new Master Menu item with a guaranteed unique sequential DIN
+        let assignedEan = entry.ean && !usedEans.has(entry.ean) ? entry.ean : String(nextNum);
+        while (usedEans.has(assignedEan)) {
+          nextNum += 1;
+          assignedEan = String(nextNum);
+        }
+        usedEans.add(assignedEan);
+        if (/^\d+$/.test(assignedEan) && Number(assignedEan) >= nextNum) {
+          nextNum = Number(assignedEan) + 1;
+        }
+
+        const aliases = Array.from(new Set(entry.rawVariants.filter((v) => v.toLowerCase() !== entry.name.toLowerCase())));
+        await MasterMenuItem.create({
+          ean: assignedEan,
+          name: entry.name,
+          aliases,
+          defaultCategoryName: entry.defaultCategoryName,
+          dietary: entry.dietary,
+          suggestedPricePaise: entry.suggestedPricePaise,
+          description: entry.description,
+          active: true
+        });
+        createdCount += 1;
+      }
+
+      await new PlatformAdminAudit({
+        actor: 'local-platform-admin',
+        action: 'master_menu.bulk_ingested',
+        targetType: 'master_menu_item',
+        targetId: parsed.data.fileName,
+        reason: `Ingested "${parsed.data.fileName}": ${createdCount} created, ${mergedCount} merged into existing DINs, ${skippedCount} skipped`,
+        before: null,
+        after: { createdCount, mergedCount, skippedCount },
+        requestId: req.get('x-request-id') || ''
+      }).save();
+
+      res.json({ createdCount, mergedCount, skippedCount });
     } catch (error) { next(error); }
   });
 

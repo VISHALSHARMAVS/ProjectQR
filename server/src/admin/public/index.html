@@ -72,6 +72,7 @@
             </div>
             <div class="filters">
               <label class="search-label" for="master-search">Search<input id="master-search" placeholder="Dish ID, name, or category" maxlength="80" autocomplete="off" /></label>
+              <button id="master-upload-btn" class="button secondary" type="button">📄 Upload PDF / Excel / CSV</button>
               <button id="master-new-btn" class="button" type="button">+ Add master dish</button>
             </div>
           </div>
@@ -102,6 +103,43 @@
               <button id="master-cancel" class="button secondary" type="button">Cancel</button>
             </div>
           </form>
+          <div id="master-ingest-panel" class="hidden" style="margin-top: 12px; padding: 14px; border: 1px solid #d1d5db; border-radius: 10px; background: #f9fafb;">
+            <div class="row between" style="margin-bottom: 10px;">
+              <div>
+                <h3 style="margin: 0;">Import Menu from PDF / Excel / CSV</h3>
+                <p class="muted" style="margin: 4px 0 0; font-size: 13px;">Automatically normalizes spelling variants (e.g. Dose/Dosa), matches existing DINs, and prevents duplicate Dish IDs.</p>
+              </div>
+              <button id="ingest-close-btn" class="button secondary small" type="button">Close</button>
+            </div>
+            <form id="ingest-upload-form" class="row" style="gap: 10px; align-items: flex-end; flex-wrap: wrap;">
+              <label style="flex: 1; min-width: 240px;">Menu file (.pdf, .xlsx, .xls, .csv)
+                <input id="ingest-file-input" type="file" accept=".pdf,.xlsx,.xls,.csv" required />
+              </label>
+              <button id="ingest-analyze-btn" class="button" type="submit">Analyze &amp; Deduplicate</button>
+            </form>
+            <div id="ingest-results" class="hidden" style="margin-top: 14px;">
+              <div id="ingest-summary" class="muted" style="margin-bottom: 10px; font-weight: 600;"></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Match Status</th>
+                      <th>Canonical Dish Name</th>
+                      <th>Category</th>
+                      <th>Dietary</th>
+                      <th>Price (₹)</th>
+                      <th>DIN</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ingest-preview-body"></tbody>
+                </table>
+              </div>
+              <div class="row" style="margin-top: 12px; gap: 10px;">
+                <button id="ingest-commit-btn" class="button" type="button">Commit Approved Items to Master Menu</button>
+              </div>
+            </div>
+          </div>
           <div class="table-wrap" style="margin-top: 12px;">
             <table>
               <thead><tr><th>Dish ID</th><th>Dish &amp; Category</th><th>Dietary</th><th>Suggested / Avg ₹</th><th>Usage</th><th>Status</th><th>Manage</th></tr></thead>

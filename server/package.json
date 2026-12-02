@@ -37,12 +37,15 @@
     "mongoose": "^9.11.4",
     "multer": "^2.0.2",
     "paytmchecksum": "^1.5.1",
+    "pdf-parse": "^2.4.5",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.4",
     "typescript": "^5.9.3",
+    "xlsx": "^0.18.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/pdf-parse": "^1.1.5",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.13.0",
     "mongodb-memory-server": "^11.3.0",

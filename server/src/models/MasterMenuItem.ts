@@ -28,6 +28,7 @@ const masterTranslationSchema = new Schema({
 const masterMenuItemSchema = new Schema({
   ean: { type: String, required: true, trim: true, uppercase: true, maxlength: 32, unique: true },
   name: { type: String, required: true, trim: true, maxlength: 120 },
+  aliases: { type: [String], default: [] },
   description: { type: String, trim: true, maxlength: 500, default: '' },
   translations: {
     type: new Schema({
@@ -62,6 +63,7 @@ export interface MasterMenuItemDoc {
   _id: Types.ObjectId;
   ean: string;
   name: string;
+  aliases?: string[];
   description: string;
   translations?: {
     hi?: { name?: string; description?: string };
