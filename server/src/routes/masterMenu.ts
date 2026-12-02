@@ -12,7 +12,7 @@ import { recordMasterImports } from '../utils/masterCatalogLearner.js';
 export const masterMenuRouter = Router();
 masterMenuRouter.use(requireStaff);
 
-const eanParamSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,32}$/, 'Invalid Dish Identification Number.');
+const eanParamSchema = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{1,32}$/, 'Invalid Dish Identification Number.');
 
 masterMenuRouter.get('/', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -70,7 +70,7 @@ masterMenuRouter.get('/', async (req, res) => {
 
 masterMenuRouter.get('/ean/:ean', async (req, res) => {
   const parsed = eanParamSchema.safeParse(req.params.ean);
-  if (!parsed.success) throw new AppError(400, 'INVALID_EAN', 'Enter a valid Dish Identification Number (2–32 alphanumeric characters).');
+  if (!parsed.success) throw new AppError(400, 'INVALID_EAN', 'Enter a valid Dish Identification Number (1–32 alphanumeric characters).');
   const code = parsed.data;
 
   const existingItem = await MenuItem.findOne(tenantFilter(req.staff!.restaurantId, { ean: code })).lean();

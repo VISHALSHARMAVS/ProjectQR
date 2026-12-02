@@ -222,8 +222,8 @@ export default function MenuPage() {
 
   const lookupEan = async () => {
     const code = form.ean.trim().toUpperCase();
-    if (code.length < 2) {
-      setEanLookupMsg('Enter at least 2 characters to look up a Dish Identification Number.');
+    if (code.length < 1) {
+      setEanLookupMsg('Enter a Dish Identification Number to look up.');
       return;
     }
     setEanLookupLoading(true);
@@ -489,7 +489,7 @@ export default function MenuPage() {
                   <label htmlFor="item-ean">
                     Dish Identification Number{' '}
                     <span className="muted">
-                      {eanLocked ? '(Locked — cannot be changed)' : '(optional — e.g. MS1001 or packaged barcode)'}
+                      {eanLocked ? '(Locked — cannot be changed)' : '(optional — e.g. 1, 2, 3 or packaged barcode)'}
                     </span>
                   </label>
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -500,14 +500,14 @@ export default function MenuPage() {
                       disabled={eanLocked}
                       value={form.ean}
                       onChange={(event) => update('ean', event.target.value.toUpperCase())}
-                      placeholder="e.g. MS1001 or 8901764012273"
+                      placeholder="e.g. 1 or 8901764012273"
                       style={{ fontFamily: 'monospace', flex: 1, opacity: eanLocked ? 0.7 : 1 }}
                     />
                     {!eanLocked && (
                       <button
                         type="button"
                         className="btn secondary small"
-                        disabled={eanLookupLoading || form.ean.trim().length < 2}
+                        disabled={eanLookupLoading || form.ean.trim().length < 1}
                         onClick={() => void lookupEan()}
                       >
                         {eanLookupLoading ? 'Looking up…' : 'Lookup Dish ID'}

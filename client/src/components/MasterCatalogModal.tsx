@@ -130,7 +130,7 @@ export function MasterCatalogModal({ onClose, onImported }: MasterCatalogModalPr
         <input
           type="search"
           className="input"
-          placeholder="Search dish name or Dish Identification Number (e.g. Paneer Tikka, MS1001)"
+          placeholder="Search dish name or Dish Identification Number (e.g. Paneer Tikka, 1, 2)"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ flex: '1 1 260px' }}

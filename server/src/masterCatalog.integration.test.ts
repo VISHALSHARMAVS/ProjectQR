@@ -88,14 +88,14 @@ describe('EAN & Master Menu Catalog Integration', () => {
     expect(eanRes.body.masterItem.name).toContain('Coca-Cola');
 
     // 5. Copy-on-import with custom price override and auto-category creation
-    const paneerMaster = await MasterMenuItem.findOne({ ean: 'MS1001' }).lean();
+    const dishOneMaster = await MasterMenuItem.findOne({ ean: '1' }).lean();
     const cokeMaster = await MasterMenuItem.findOne({ ean: '8901764012273' }).lean();
-    expect(paneerMaster).toBeTruthy();
+    expect(dishOneMaster).toBeTruthy();
     expect(cokeMaster).toBeTruthy();
 
     const importRes = await agentA.post('/api/master-menu/import').send({
       items: [
-        { masterItemId: String(paneerMaster!._id), pricePaise: 29500 },
+        { masterItemId: String(dishOneMaster!._id), pricePaise: 29500 },
         { masterItemId: String(cokeMaster!._id) }
       ]
     }).expect(201);
@@ -105,24 +105,24 @@ describe('EAN & Master Menu Catalog Integration', () => {
 
     // 6. Re-importing same items is safely skipped
     const dupImport = await agentA.post('/api/master-menu/import').send({
-      items: [{ masterItemId: String(paneerMaster!._id) }]
+      items: [{ masterItemId: String(dishOneMaster!._id) }]
     }).expect(201);
     expect(dupImport.body.importedCount).toBe(0);
     expect(dupImport.body.skippedCount).toBe(1);
 
-    // 7. EAN lookup now resolves from Restaurant A's own menu
+    // 7. Dish Identification Number lookup now resolves from Restaurant A's own menu
     const eanAfter = await agentA.get('/api/master-menu/ean/8901764012273').expect(200);
     expect(eanAfter.body.source).toBe('restaurant');
     expect(eanAfter.body.menuItem.ean).toBe('8901764012273');
 
-    // 8. Editing Restaurant A's cloned item does not affect Master Catalog or Restaurant B, and EAN cannot be changed
-    const clonedPaneer = await MenuItem.findOne({ restaurantId: restA!._id, ean: 'MS1001' }).lean();
-    expect(clonedPaneer?.pricePaise).toBe(29500);
-    await agentA.patch(`/api/menu/${clonedPaneer!._id}`).send({ ean: 'MS9999' }).expect(409);
-    await agentA.patch(`/api/menu/${clonedPaneer!._id}`).send({ ean: 'MS1001', pricePaise: 35000 }).expect(200);
+    // 8. Editing Restaurant A's cloned item does not affect Master Catalog or Restaurant B, and Dish ID cannot be changed
+    const clonedDishOne = await MenuItem.findOne({ restaurantId: restA!._id, ean: '1' }).lean();
+    expect(clonedDishOne?.pricePaise).toBe(29500);
+    await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '9999' }).expect(409);
+    await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '1', pricePaise: 35000 }).expect(200);
 
-    const masterAfterEdit = await MasterMenuItem.findOne({ ean: 'MS1001' }).lean();
-    expect(masterAfterEdit?.suggestedPricePaise).toBe(26000);
+    const masterAfterEdit = await MasterMenuItem.findOne({ ean: '1' }).lean();
+    expect(masterAfterEdit?.suggestedPricePaise).toBe(dishOneMaster!.suggestedPricePaise);
     // Self-improving algorithm: import (+10 score, 29500) + price edit (35000) calibrated avgAdoptedPricePaise
     expect(masterAfterEdit?.importCount).toBe(1);
     expect(masterAfterEdit?.popularityScore).toBeGreaterThanOrEqual(10);
@@ -131,12 +131,12 @@ describe('EAN & Master Menu Catalog Integration', () => {
 
     // 9. Ordering a master-linked dish increments orderCount and popularityScore
     const { recordMasterOrders } = await import('./utils/masterCatalogLearner.js');
-    await recordMasterOrders([{ masterItemId: paneerMaster!._id, quantity: 3 }]);
-    const masterAfterOrder = await MasterMenuItem.findOne({ ean: 'MS1001' }).lean();
+    await recordMasterOrders([{ masterItemId: dishOneMaster!._id, quantity: 3 }]);
+    const masterAfterOrder = await MasterMenuItem.findOne({ ean: '1' }).lean();
     expect(masterAfterOrder?.orderCount).toBe(3);
     expect(masterAfterOrder?.popularityScore).toBe(16);
 
-    const restBEan = await agentB.get('/api/master-menu/ean/MS1001').expect(200);
+    const restBEan = await agentB.get('/api/master-menu/ean/1').expect(200);
     expect(restBEan.body.source).toBe('master');
   }, 30_000);
 });

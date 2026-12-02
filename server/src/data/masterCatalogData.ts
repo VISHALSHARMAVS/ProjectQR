@@ -36,7 +36,7 @@ export interface MasterSeedItem {
 export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
   // ── Breakfast / Nashta ───────────────────────────────────────────────────────
   {
-    ean: 'MS5001',
+    ean: '1',
     name: 'Puneri Misal Pav',
     description: 'Spicy sprouted moth-bean curry topped with farsan, onion, and served with 2 pav.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -49,7 +49,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'मिसल पाव' }, mr: { name: 'पुणेरी मिसळ पाव' } }
   },
   {
-    ean: 'MS4005',
+    ean: '2',
     name: 'Kanda Poha',
     description: 'Flattened rice tempered with mustard seeds, curry leaves, green chillies, and fresh coriander.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -61,7 +61,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'कांदा पोहा' }, mr: { name: 'कांदा पोहे' } }
   },
   {
-    ean: 'MS4006',
+    ean: '3',
     name: 'Sabudana Khichdi',
     description: 'Fasting-friendly tapioca pearls tossed with roasted peanuts, cumin, and ghee.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -74,7 +74,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'साबूदाना खिचड़ी' }, mr: { name: 'साबुदाणा खिचडी' } }
   },
   {
-    ean: 'MS4007',
+    ean: '4',
     name: 'Batata Wada (2 pcs)',
     description: 'Spiced mashed potato dumplings dipped in gram flour batter and fried golden, served with chutney.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -86,7 +86,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'बटाटा वड़ा' }, mr: { name: 'बटाटा वडा' } }
   },
   {
-    ean: 'MS4008',
+    ean: '5',
     name: 'Maharashtrian Thalipeeth',
     description: 'Multigrain spiced flatbread served with white butter and curd.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -98,7 +98,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'थालीपीठ' }, mr: { name: 'थालीपीठ' } }
   },
   {
-    ean: 'MS4001',
+    ean: '6',
     name: 'Masala Dosa',
     description: 'Crispy fermented rice-lentil crepe stuffed with spiced potato masala, sambar & chutneys.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -116,7 +116,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'मसाला डोसा' }, mr: { name: 'मसाला डोसा' } }
   },
   {
-    ean: 'MS4002',
+    ean: '7',
     name: 'Steamed Idli (2 pcs)',
     description: 'Fluffy steamed rice cakes served with hot sambar and fresh coconut chutney.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -129,7 +129,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'इडली सांबर' }, mr: { name: 'इडली सांबार' } }
   },
   {
-    ean: 'MS4003',
+    ean: '8',
     name: 'Medu Vada (2 pcs)',
     description: 'Golden crisp lentil doughnuts served with sambar and coconut chutney.',
     defaultCategoryName: 'Breakfast / Nashta',
@@ -144,7 +144,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Soups & Munchies (Monsoon & Evening Rush) ──────────────────────────────
   {
-    ean: 'MS6004',
+    ean: '9',
     name: 'Veg Manchow Soup',
     description: 'Hot garlic-soy vegetable broth topped with crispy fried noodles.',
     defaultCategoryName: 'Soups & Munchies',
@@ -156,7 +156,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'वेज मनचाऊ सूप' }, mr: { name: 'व्हेज मंचाऊ सूप' } }
   },
   {
-    ean: 'MS6005',
+    ean: '10',
     name: 'Cream of Tomato Soup',
     description: 'Velvety roasted tomato soup served with crispy bread croutons.',
     defaultCategoryName: 'Soups & Munchies',
@@ -170,7 +170,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'टमाटर सूप' }, mr: { name: 'टोमॅटो सूप' } }
   },
   {
-    ean: 'MS6006',
+    ean: '11',
     name: 'Paneer Chilly Dry',
     description: 'Crispy cottage cheese cubes tossed with capsicum, onions, and spicy soy-chilli glaze.',
     defaultCategoryName: 'Soups & Munchies',
@@ -182,7 +182,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'पनीर चिली' }, mr: { name: 'पनीर चिली' } }
   },
   {
-    ean: 'MS6002',
+    ean: '12',
     name: 'Veg Manchurian Dry',
     description: 'Crisp vegetable dumplings tossed in tangy garlic-soy-chilli sauce.',
     defaultCategoryName: 'Soups & Munchies',
@@ -194,7 +194,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'वेज मंचूरियन' }, mr: { name: 'व्हेज मंचुरियन' } }
   },
   {
-    ean: 'MS8001',
+    ean: '13',
     name: 'Bombay Veg Cheese Grill Sandwich',
     description: 'Triple-layer toasted sandwich stuffed with spiced veggies, green chutney, and melted cheese.',
     defaultCategoryName: 'Soups & Munchies',
@@ -208,7 +208,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'वेज चीज़ ग्रिल सैंडविच' }, mr: { name: 'व्हेज चीज ग्रिल सँडविच' } }
   },
   {
-    ean: 'MS8002',
+    ean: '14',
     name: 'Peri Peri French Fries',
     description: 'Golden crispy potato fries dusted with tangy peri-peri spice.',
     defaultCategoryName: 'Soups & Munchies',
@@ -221,7 +221,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'पेरी पेरी फ्राइज़' }, mr: { name: 'पेरी पेरी फ्राईज' } }
   },
   {
-    ean: 'MS10002',
+    ean: '15',
     name: 'Pav Bhaji',
     description: 'Rich butter-mashed mixed vegetable bhaji served with 2 toasted butter pav and chopped onions.',
     defaultCategoryName: 'Soups & Munchies',
@@ -241,7 +241,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Tandoor & Kebabs ─────────────────────────────────────────────────────────
   {
-    ean: 'MS1001',
+    ean: '16',
     name: 'Paneer Tikka',
     description: 'Charcoal-grilled cottage cheese marinated in spiced yogurt and bell peppers.',
     defaultCategoryName: 'Tandoor & Kebabs',
@@ -255,7 +255,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'पनीर टिक्का' }, mr: { name: 'पनीर टिक्का' } }
   },
   {
-    ean: 'MS1002',
+    ean: '17',
     name: 'Hara Bhara Kabab',
     description: 'Crisp spinach, green pea, and potato patties served with mint chutney.',
     defaultCategoryName: 'Tandoor & Kebabs',
@@ -267,7 +267,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'हरा भरा कबाब' }, mr: { name: 'हरा भरा कबाब' } }
   },
   {
-    ean: 'MS1003',
+    ean: '18',
     name: 'Chicken Tikka',
     description: 'Boneless chicken chunks marinated in tandoori spices and roasted over charcoal.',
     defaultCategoryName: 'Tandoor & Kebabs',
@@ -279,7 +279,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'चिकन टिक्का' }, mr: { name: 'चिकन टिक्का' } }
   },
   {
-    ean: 'MS1004',
+    ean: '19',
     name: 'Tandoori Chicken',
     description: 'Classic smoky bone-in chicken marinated overnight in yogurt and Kashmiri chilli.',
     defaultCategoryName: 'Tandoor & Kebabs',
@@ -297,7 +297,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Thalis & Meals ───────────────────────────────────────────────────────────
   {
-    ean: 'MS5003',
+    ean: '20',
     name: 'Special Veg Thali',
     description: 'Complete meal with 2 sabzi, dal, jeera rice, 3 chapatis, farsan, papad, buttermilk & sweet.',
     defaultCategoryName: 'Thalis & Meals',
@@ -311,7 +311,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'स्पेशल वेज थाली' }, mr: { name: 'स्पेशल व्हेज थाळी' } }
   },
   {
-    ean: 'MS5004',
+    ean: '21',
     name: 'Maharashtrian Gavran Thali',
     description: 'Pithla, Bharli Vangi, Thecha, 2 Bhakri, Indrayani Rice, Solkadhi, Papad & Sweet.',
     defaultCategoryName: 'Thalis & Meals',
@@ -323,7 +323,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'महाराष्ट्रीयन थाली' }, mr: { name: 'महाराष्ट्रीयन गावरान थाळी' } }
   },
   {
-    ean: 'MS5005',
+    ean: '22',
     name: 'Gujarati Deluxe Thali',
     description: 'Farsan, 2 Kathiyawadi/Gujarati sabzi, Kadhi, Dal, Rotli, Khichdi, Chaas & Gulab Jamun.',
     defaultCategoryName: 'Thalis & Meals',
@@ -338,7 +338,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Maharashtrian & Dhaba Specials ───────────────────────────────────────────
   {
-    ean: 'MS5006',
+    ean: '23',
     name: 'Pithla Bhakri',
     description: 'Warm spiced gram-flour pithla served with 2 handmade jowar/bajra bhakris and green chilli thecha.',
     defaultCategoryName: 'Maharashtrian & Dhaba Specials',
@@ -350,7 +350,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'पिठला भाकरी' }, mr: { name: 'पिठलं भाकरी' } }
   },
   {
-    ean: 'MS5007',
+    ean: '24',
     name: 'Dhaba Sev Bhaji',
     description: 'Khandesh-style spicy black-masala curry topped with crisp thick ratlami sev.',
     defaultCategoryName: 'Maharashtrian & Dhaba Specials',
@@ -362,7 +362,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'सेव भाजी' }, mr: { name: 'शेव भाजी' } }
   },
   {
-    ean: 'MS5008',
+    ean: '25',
     name: 'Lasuni Methi',
     description: 'Fresh fenugreek leaves tempered with roasted garlic in a creamy spiced gravy.',
     defaultCategoryName: 'Maharashtrian & Dhaba Specials',
@@ -374,7 +374,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'लसुनी मेथी' }, mr: { name: 'लसुणी मेथी' } }
   },
   {
-    ean: 'MS5002',
+    ean: '26',
     name: 'Kothimbir Vadi',
     description: 'Crisp pan-fried coriander and gram flour squares served with green chutney.',
     defaultCategoryName: 'Maharashtrian & Dhaba Specials',
@@ -388,7 +388,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── North Indian Main Course ─────────────────────────────────────────────────
   {
-    ean: 'MS1005',
+    ean: '27',
     name: 'Paneer Butter Masala',
     description: 'Soft paneer cubes simmered in a rich tomato-cashew butter gravy.',
     defaultCategoryName: 'North Indian Main Course',
@@ -402,7 +402,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'पनीर बटर मसाला' }, mr: { name: 'पनीर बटर मसाला' } }
   },
   {
-    ean: 'MS1006',
+    ean: '28',
     name: 'Kadai Paneer',
     description: 'Cottage cheese tossed with bell peppers, onions, and freshly ground kadai spices.',
     defaultCategoryName: 'North Indian Main Course',
@@ -414,7 +414,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'कड़ाही पनीर' }, mr: { name: 'कढई पनीर' } }
   },
   {
-    ean: 'MS1011',
+    ean: '29',
     name: 'Veg Kolhapuri',
     description: 'Mixed seasonal vegetables cooked in fiery roasted Kolhapuri coconut-chilli masala.',
     defaultCategoryName: 'North Indian Main Course',
@@ -426,7 +426,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'वेज कोल्हापुरी' }, mr: { name: 'व्हेज कोल्हापुरी' } }
   },
   {
-    ean: 'MS1007',
+    ean: '30',
     name: 'Dal Tadka',
     description: 'Yellow lentils tempered with desi ghee, cumin, garlic, and red chillies.',
     defaultCategoryName: 'North Indian Main Course',
@@ -440,7 +440,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'दाल तड़का' }, mr: { name: 'डाळ तडका' } }
   },
   {
-    ean: 'MS1008',
+    ean: '31',
     name: 'Dal Makhani',
     description: 'Slow-cooked black lentils finished with cream and white butter.',
     defaultCategoryName: 'North Indian Main Course',
@@ -452,7 +452,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'दाल मखनी' }, mr: { name: 'डाळ मखनी' } }
   },
   {
-    ean: 'MS1009',
+    ean: '32',
     name: 'Butter Chicken',
     description: 'Tandoori chicken simmered in velvety makhani tomato gravy.',
     defaultCategoryName: 'North Indian Main Course',
@@ -468,7 +468,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'बटर चिकन' }, mr: { name: 'बटर चिकन' } }
   },
   {
-    ean: 'MS1010',
+    ean: '33',
     name: 'Egg Curry',
     description: 'Boiled eggs simmered in homestyle spiced onion-tomato gravy.',
     defaultCategoryName: 'North Indian Main Course',
@@ -482,7 +482,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Breads & Parathas ────────────────────────────────────────────────────────
   {
-    ean: 'MS2001',
+    ean: '34',
     name: 'Tandoori Roti',
     description: 'Whole wheat flatbread baked crisp in a clay tandoor.',
     defaultCategoryName: 'Breads & Parathas',
@@ -496,7 +496,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'तंदूरी रोटी' }, mr: { name: 'तंदूरी रोटी' } }
   },
   {
-    ean: 'MS2002',
+    ean: '35',
     name: 'Butter Naan',
     description: 'Soft leavened tandoori naan brushed generously with butter.',
     defaultCategoryName: 'Breads & Parathas',
@@ -509,7 +509,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'बटर नान' }, mr: { name: 'बटर नान' } }
   },
   {
-    ean: 'MS2003',
+    ean: '36',
     name: 'Garlic Naan',
     description: 'Tandoori naan topped with roasted garlic and fresh coriander.',
     defaultCategoryName: 'Breads & Parathas',
@@ -521,7 +521,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'गार्लिक नान' }, mr: { name: 'गार्लिक नान' } }
   },
   {
-    ean: 'MS2004',
+    ean: '37',
     name: 'Dhaba Aloo Paratha',
     description: 'Hearty tandoor-baked potato stuffed paratha served with butter, curd, and pickle.',
     defaultCategoryName: 'Breads & Parathas',
@@ -535,7 +535,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Rice & Biryani ───────────────────────────────────────────────────────────
   {
-    ean: 'MS3003',
+    ean: '38',
     name: 'Jeera Rice',
     description: 'Steamed basmati rice tempered with roasted cumin seeds and ghee.',
     defaultCategoryName: 'Rice & Biryani',
@@ -548,7 +548,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'जीरा राइस' }, mr: { name: 'जिरा राईस' } }
   },
   {
-    ean: 'MS3001',
+    ean: '39',
     name: 'Veg Dum Biryani',
     description: 'Fragrant basmati rice layered with spiced seasonal vegetables and saffron, served with raita.',
     defaultCategoryName: 'Rice & Biryani',
@@ -560,7 +560,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'वेज दम बिरयानी' }, mr: { name: 'व्हेज दम बिर्याणी' } }
   },
   {
-    ean: 'MS3002',
+    ean: '40',
     name: 'Hyderabadi Chicken Dum Biryani',
     description: 'Long-grain basmati rice slow-cooked on dum with spiced chicken and caramelized onions.',
     defaultCategoryName: 'Rice & Biryani',
@@ -578,7 +578,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Chinese Mains ────────────────────────────────────────────────────────────
   {
-    ean: 'MS6001',
+    ean: '41',
     name: 'Veg Hakka Noodles',
     description: 'Wok-tossed noodles with shredded cabbage, carrots, capsicum, and soy-garlic seasoning.',
     defaultCategoryName: 'Chinese Mains',
@@ -590,7 +590,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'वेज हक्का नूडल्स' }, mr: { name: 'व्हेज हक्का नूडल्स' } }
   },
   {
-    ean: 'MS6003',
+    ean: '42',
     name: 'Chicken Fried Rice',
     description: 'Fragrant wok-tossed rice with diced chicken, egg, spring onions, and pepper.',
     defaultCategoryName: 'Chinese Mains',
@@ -604,7 +604,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Tea, Coffee & Shakes ─────────────────────────────────────────────────────
   {
-    ean: 'MS7003',
+    ean: '43',
     name: 'Masala Chai',
     description: 'Freshly brewed Assam tea infused with crushed ginger, cardamom, and milk.',
     defaultCategoryName: 'Tea, Coffee & Shakes',
@@ -617,7 +617,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'मसाला चाय' }, mr: { name: 'मसाला चहा' } }
   },
   {
-    ean: 'MS4004',
+    ean: '44',
     name: 'South Indian Filter Coffee',
     description: 'Authentic South Indian degree coffee frothed with hot milk.',
     defaultCategoryName: 'Tea, Coffee & Shakes',
@@ -630,7 +630,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'फ़िल्टर कॉफ़ी' }, mr: { name: 'फिल्टर कॉफी' } }
   },
   {
-    ean: 'MS7002',
+    ean: '45',
     name: 'Classic Cold Coffee',
     description: 'Chilled blended espresso with creamy milk, sugar, and ice cream.',
     defaultCategoryName: 'Tea, Coffee & Shakes',
@@ -713,7 +713,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
 
   // ── Sweets & Desserts ────────────────────────────────────────────────────────
   {
-    ean: 'MS11001',
+    ean: '46',
     name: 'Gulab Jamun (2 pcs)',
     description: 'Warm melt-in-mouth khoya dumplings soaked in cardamom-rose sugar syrup.',
     defaultCategoryName: 'Sweets & Desserts',
@@ -726,7 +726,7 @@ export const STARTER_MASTER_CATALOG: MasterSeedItem[] = [
     translations: { hi: { name: 'गुलाब जामुन' }, mr: { name: 'गुलाब जामून' } }
   },
   {
-    ean: 'MS11002',
+    ean: '47',
     name: 'Sizzling Chocolate Brownie with Ice Cream',
     description: 'Warm walnut brownie on a hot sizzler plate topped with vanilla ice cream and chocolate fudge.',
     defaultCategoryName: 'Sweets & Desserts',

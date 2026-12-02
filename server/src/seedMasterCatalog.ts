@@ -41,7 +41,11 @@ export async function seedMasterCatalog(): Promise<{ upserted: number; modified:
 
 export async function ensureStarterMasterCatalog(): Promise<void> {
   const existingCount = await MasterMenuItem.countDocuments();
-  if (existingCount > 0) return;
+  const hasLegacyPrefix = existingCount > 0 && Boolean(await MasterMenuItem.exists({ ean: /^MS\d+/ }));
+  if (existingCount > 0 && !hasLegacyPrefix) return;
+  if (hasLegacyPrefix) {
+    await MasterMenuItem.deleteMany({ ean: /^MS\d+/ });
+  }
   const stats = await seedMasterCatalog();
   console.info(`Seeded starter Master Menu Catalog (${stats.total} items).`);
 }
