@@ -269,24 +269,49 @@ export async function parseSpreadsheetMenu(buffer: Buffer, ext: '.csv' | '.xlsx'
   return rows;
 }
 
-const PDF_NOISE_REGEX = /\b(call\b|reception|contact\s*us|feel free|phone|mob(?:ile)?|whatsapp|tel:|enquiry|reservation|follow us|address|timings?|gstin|fssai|thank\s*you|terms\s*&?\s*conditions|taxes\s*extra|govt\.?\s*taxes|page\s*\d+)\b|(\+91|@|www\.|https?:\/\/|\b\d{5}[-\s]?\d{5}\b)/i;
+const PDF_NOISE_REGEX = /\b(call\b|reception|contact\s*us|feel free|phone|mob(?:ile)?|whatsapp|tel:|enquiry|reservation|follow us|address|timings?|gstin|fssai|thank\s*you|terms\s*&?\s*conditions|taxes\s*extra|govt\.?\s*taxes|page\s*\d+|dine\s*in\s*rate|room\s*service|unlimited\s*buffets?|all\s*food\s*cooked|rates\s*are\s*subjected|order\s*once\s*placed|pacel\s*container|parcel\s*container|please\s*consider|please\s*visit\s*again|explore\s*with\s*ease|scan\s*to\s*connect|hotel\s*wifi|sight-seeing|brochure|in\s*house|restaurant\s*of|twitter|facebook|instagram|as\s*per\s*availability)\b|(\+91|@|www\.|https?:\/\/|\b\d{5}[-\s]?\d{5}\b)/i;
 const DISH_65_ONLY_REGEX = /\b(gobi|paneer|chicken|mushroom|aloo|baby\s*corn|veg|egg|soya|fish|prawns?)\s+65$/i;
-const DISH_DETAIL_HINTS = /\b(with|gravy|dry|masala|curry|fry|roast|chilly|chilli|manchurian|tikka|tandoori|biryani|dosa|idli|paneer|mushroom|gobi|chicken|mutton|65)\b|\//i;
+const DISH_DETAIL_HINTS = /\b(with|gravy|dry|masala|curry|fry|roast|chilly|chilli|manchurian|tikka|tandoori|biryani|dosa|idli|paneer|mushroom|gobi|chicken|mutton|soup|naan|roti|paratha|rice|noodles|sandwich|pakoda|bhature|papad|raita|salad|lassi|tea|coffee|65)\b|\//i;
+const CATEGORY_HINT_REGEX = /\b(south\s*indian|north\s*indian|extras|snacks?|pantry|soft\s*drinks?|hot\s*beverages?|cold\s*beverages?|beverages?|soups?|tandoor\s*starters?|indian\s*starters?|chinese\s*starters?|salads?|raita|papad|indian\s*breads?|breads?|dal|main\s*course|basmati|rice\s*&\s*noodles|chinese\s*rice|deserts?\s*&\s*shakes|desserts?|shakes?|combos?|thali)\b/i;
+
+function isCategoryHeading(line: string): boolean {
+  if (line.length < 3 || line.length > 50 || /\d/.test(line)) return false;
+  if (CATEGORY_HINT_REGEX.test(line)) return true;
+  // All-uppercase headings (at least 4 letters) that aren't noise
+  const lettersOnly = line.replace(/[^a-zA-Z]/g, '');
+  if (lettersOnly.length >= 3 && line === line.toUpperCase() && !DISH_DETAIL_HINTS.test(line)) {
+    return true;
+  }
+  return false;
+}
 
 export function parsePdfMenuText(text: string): ParsedMenuRow[] {
-  const lines = text
+  const rawLines = text
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
+  // Merge parenthetical continuation lines like "(Choclate / Strawberry / Pineapple)" into previous line
+  const lines: string[] = [];
+  for (const line of rawLines) {
+    if (/^\([^)]+\)$/.test(line) && lines.length > 0) {
+      lines[lines.length - 1] = `${lines[lines.length - 1]} ${line}`;
+    } else {
+      lines.push(line);
+    }
+  }
+
   const rows: ParsedMenuRow[] = [];
   let currentCategory = 'General Menu';
-  let pendingDishLine: string | null = null;
+  let nextCategory: string | null = null;
+  let pendingDishes: string[] = [];
+  let pendingPrices: number[] = [];
 
   const standalonePriceRegex = /^(?:₹|rs\.?|inr)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?:\s*[\/|]\s*(?:₹|rs\.?|inr)?\s*\d{1,5}(?:\.\d{1,2})?\s*(?:\/-)?)?$/i;
   const sameLinePriceRegex = /^(.+?)\s+(?:₹|rs\.?|inr)?\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?:\s*[\/|]\s*(?:₹|rs\.?|inr)?\s*\d{1,5}(?:\.\d{1,2})?\s*(?:\/-)?)?$/i;
 
   const pushDish = (rawDish: string, priceRupees: number) => {
+    if (rows.length >= 500) return;
     const cleaned = cleanDishDisplayName(rawDish.replace(VEG_MARKER, '').trim()) || cleanDishDisplayName(rawDish);
     if (cleaned.length < 2 || !/[a-zA-Z]{2,}/.test(cleaned)) return;
     rows.push({
@@ -298,38 +323,86 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
     });
   };
 
-  for (let i = 0; i < lines.length && rows.length < 500; i += 1) {
+  const pairBlock = (dishes: string[], prices: number[]): boolean => {
+    if (dishes.length === 0 || prices.length === 0) return false;
+    if (prices.length === 1 && dishes.length >= 1) {
+      pushDish(dishes[dishes.length - 1]!, prices[0]!);
+      return true;
+    }
+    if (prices.length === dishes.length || prices.length === dishes.length * 2) {
+      for (let j = 0; j < dishes.length; j += 1) {
+        pushDish(dishes[j]!, prices[j]!);
+      }
+      return true;
+    }
+    // Partial match if a few extra non-dish lines crept in: pair from the end or start when close
+    if (prices.length > dishes.length && prices.length % 2 === 0 && dishes.length >= 2) {
+      const half = prices.length / 2;
+      if (half < dishes.length) {
+        const slicedDishes = dishes.slice(dishes.length - half);
+        for (let j = 0; j < slicedDishes.length; j += 1) {
+          pushDish(slicedDishes[j]!, prices[j]!);
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+
+  let i = 0;
+  while (i < lines.length && rows.length < 500) {
     const line = lines[i]!;
+
     if (PDF_NOISE_REGEX.test(line)) {
-      pendingDishLine = null;
+      i += 1;
       continue;
     }
 
-    // 1. Standalone price line pairs with a pending dish name on the previous line
-    const standaloneMatch = line.match(standalonePriceRegex);
-    if (standaloneMatch) {
-      const priceRupees = Number(standaloneMatch[1]);
-      if (pendingDishLine && Number.isFinite(priceRupees) && priceRupees > 0 && priceRupees <= 50000) {
-        pushDish(pendingDishLine, priceRupees);
-        pendingDishLine = null;
+    // 1. Collect consecutive standalone price lines into a price block
+    if (standalonePriceRegex.test(line)) {
+      const priceBlock: number[] = [];
+      while (i < lines.length) {
+        const cur = lines[i]!;
+        if (PDF_NOISE_REGEX.test(cur)) {
+          i += 1;
+          continue;
+        }
+        const m = cur.match(standalonePriceRegex);
+        if (!m) break;
+        const val = Number(m[1]);
+        if (Number.isFinite(val) && val > 0 && val <= 50000) {
+          priceBlock.push(val);
+        }
+        i += 1;
+      }
+
+      if (pendingDishes.length > 0 && pairBlock(pendingDishes, priceBlock)) {
+        pendingDishes = [];
+        pendingPrices = [];
+        if (nextCategory) {
+          currentCategory = nextCategory;
+          nextCategory = null;
+        }
+      } else if (priceBlock.length >= 2) {
+        // Store prices in case PDF emitted prices before dish names (e.g. Page 4)
+        pendingPrices = priceBlock;
+        pendingDishes = [];
       }
       continue;
     }
 
     // 2. Protect "Gobi 65" / "Paneer 65" / "Chicken 65" when 65 is at the end without currency
     if (DISH_65_ONLY_REGEX.test(line) && !/(?:₹|rs\.?|inr|\/-)/i.test(line)) {
-      if (pendingDishLine && !DISH_DETAIL_HINTS.test(pendingDishLine) && pendingDishLine.length <= 40) {
-        currentCategory = pendingDishLine.replace(/[:\-–—]+$/, '').trim().slice(0, 80) || currentCategory;
-      }
-      pendingDishLine = line;
+      pendingDishes.push(line);
+      i += 1;
       continue;
     }
 
     // 3. Same-line "Dish Name ... Price"
-    const match = line.match(sameLinePriceRegex);
-    if (match) {
-      const rawPart = match[1]!.replace(/[.\-–—_]+$/, '').trim();
-      const priceRupees = Number(match[2]);
+    const sameLineMatch = line.match(sameLinePriceRegex);
+    if (sameLineMatch) {
+      const rawPart = sameLineMatch[1]!.replace(/[.\-–—_]+$/, '').trim();
+      const priceRupees = Number(sameLineMatch[2]);
       if (
         rawPart.length >= 2 &&
         /[a-zA-Z]{2,}/.test(rawPart) &&
@@ -337,25 +410,49 @@ export function parsePdfMenuText(text: string): ParsedMenuRow[] {
         priceRupees > 0 &&
         priceRupees <= 50000
       ) {
-        if (pendingDishLine && !DISH_DETAIL_HINTS.test(pendingDishLine) && pendingDishLine.length <= 40) {
-          currentCategory = pendingDishLine.replace(/[:\-–—]+$/, '').trim().slice(0, 80) || currentCategory;
-        }
-        pendingDishLine = null;
         pushDish(rawPart, priceRupees);
+        i += 1;
         continue;
       }
     }
 
-    // 4. Line with no price: either a category heading or a dish whose price is on the next line
-    const nextLine = lines[i + 1] ?? '';
-    if (standalonePriceRegex.test(nextLine)) {
-      pendingDishLine = line;
-    } else if (line.length >= 3 && line.length <= 45 && !/\d/.test(line) && !DISH_DETAIL_HINTS.test(line)) {
-      currentCategory = line.replace(/[:\-–—]+$/, '').trim().slice(0, 80) || currentCategory;
-      pendingDishLine = null;
-    } else {
-      pendingDishLine = line;
+    // 4. Category heading
+    if (isCategoryHeading(line)) {
+      const heading = line.replace(/[:\-–—]+$/, '').trim().slice(0, 80);
+      if (pendingPrices.length > 0 && pendingDishes.length > 0) {
+        pairBlock(pendingDishes, pendingPrices);
+        pendingDishes = [];
+        pendingPrices = [];
+        if (heading) currentCategory = heading;
+        nextCategory = null;
+      } else if (pendingDishes.length > 0) {
+        // Heading appeared after its dish block (Canva column export):
+        // first heading names the pending block if still General Menu; subsequent heading applies to the next block.
+        if (currentCategory === 'General Menu' && heading) {
+          currentCategory = heading;
+        } else if (heading) {
+          nextCategory = heading;
+        }
+      } else if (heading) {
+        currentCategory = heading;
+        nextCategory = null;
+      }
+      i += 1;
+      continue;
     }
+
+    // 5. Unpriced dish line -> queue for columnar price pairing
+    pendingDishes.push(line);
+    if (pendingPrices.length > 0 && (pendingPrices.length === pendingDishes.length || pendingPrices.length === pendingDishes.length * 2)) {
+      pairBlock(pendingDishes, pendingPrices);
+      pendingDishes = [];
+      pendingPrices = [];
+    }
+    i += 1;
+  }
+
+  if (pendingPrices.length > 0 && pendingDishes.length > 0) {
+    pairBlock(pendingDishes, pendingPrices);
   }
 
   return rows;

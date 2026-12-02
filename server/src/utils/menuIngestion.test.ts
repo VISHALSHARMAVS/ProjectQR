@@ -109,4 +109,36 @@ describe('Menu Ingestion & DIN Deduplication', () => {
       }
     ]);
   });
+
+  it('parses Canva-style columnar PDF menus with Dine-In + Room Service price columns', () => {
+    const columnarPdf = [
+      'Cheese Dosa',
+      'Masala Dosa',
+      'Plain Dosa',
+      'SOUTH INDIAN',
+      'EXTRAS',
+      'DINE IN RATE ROOM SERVICE',
+      '159',
+      '139',
+      '99',
+      '179',
+      '159',
+      '109',
+      'Extra Butter',
+      'Ice Bucket',
+      '49',
+      '69',
+      '49',
+      '69'
+    ].join('\n');
+
+    const rows = parsePdfMenuText(columnarPdf);
+    expect(rows).toEqual([
+      { rawName: 'Cheese Dosa', category: 'SOUTH INDIAN', dietary: 'VEG', pricePaise: 15900, description: '' },
+      { rawName: 'Masala Dosa', category: 'SOUTH INDIAN', dietary: 'VEG', pricePaise: 13900, description: '' },
+      { rawName: 'Plain Dosa', category: 'SOUTH INDIAN', dietary: 'VEG', pricePaise: 9900, description: '' },
+      { rawName: 'Extra Butter', category: 'EXTRAS', dietary: 'VEG', pricePaise: 4900, description: '' },
+      { rawName: 'Ice Bucket', category: 'EXTRAS', dietary: 'VEG', pricePaise: 6900, description: '' }
+    ]);
+  });
 });
