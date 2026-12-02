@@ -655,6 +655,17 @@ export default function SettingsPage() {
             </span>
           </div>
         </label>
+      </div>
+
+      <div style={{ padding: 16, borderRadius: 12, background: 'var(--paper-elevated)', border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+        <div>
+          <strong style={{ color: 'var(--ink)', fontSize: 14, display: 'block', marginBottom: 4 }}>
+            Digital Menu Display
+          </strong>
+          <span className="muted" style={{ fontSize: 12, lineHeight: 1.5, display: 'block' }}>
+            Choose whether guests see dish serving weights/quantities and nutritional values on your QR menu and cart.
+          </span>
+        </div>
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: canEdit ? 'pointer' : 'default', padding: '6px 0' }}>
           <input
