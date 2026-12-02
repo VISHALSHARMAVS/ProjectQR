@@ -1,10 +1,11 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { fileTypeFromBuffer } from 'file-type';
 import helmet from 'helmet';
-import MongoStore from 'connect-mongo';
 import multer from 'multer';
 import session from 'express-session';
 import mongoose, { Types } from 'mongoose';
@@ -129,18 +130,60 @@ async function main(): Promise<void> {
   });
   app.use(express.json({ limit: '32kb' }));
   app.use(requireLocalOrigin);
+const ADMIN_SESSION_FILE = path.join(os.tmpdir(), 'mesa-platform-admin-sessions.json');
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+class LocalAdminSessionStore extends session.Store {
+  private readAll(): Record<string, { data: session.SessionData; expiresAt: number }> {
+    try {
+      if (!existsSync(ADMIN_SESSION_FILE)) return {};
+      const parsed = JSON.parse(readFileSync(ADMIN_SESSION_FILE, 'utf8')) as Record<string, { data: session.SessionData; expiresAt: number }>;
+      const now = Date.now();
+      const active: Record<string, { data: session.SessionData; expiresAt: number }> = {};
+      for (const [sid, entry] of Object.entries(parsed)) {
+        if (entry && entry.expiresAt > now) active[sid] = entry;
+      }
+      return active;
+    } catch {
+      return {};
+    }
+  }
+
+  private writeAll(store: Record<string, { data: session.SessionData; expiresAt: number }>): void {
+    try {
+      writeFileSync(ADMIN_SESSION_FILE, JSON.stringify(store), { mode: 0o600 });
+    } catch {
+      // Best-effort local persistence
+    }
+  }
+
+  get(sid: string, cb: (err?: unknown, session?: session.SessionData | null) => void): void {
+    const all = this.readAll();
+    cb(null, all[sid]?.data ?? null);
+  }
+
+  set(sid: string, sess: session.SessionData, cb?: (err?: unknown) => void): void {
+    const all = this.readAll();
+    all[sid] = { data: sess, expiresAt: Date.now() + ONE_DAY_MS };
+    this.writeAll(all);
+    cb?.();
+  }
+
+  destroy(sid: string, cb?: (err?: unknown) => void): void {
+    const all = this.readAll();
+    delete all[sid];
+    this.writeAll(all);
+    cb?.();
+  }
+}
+
   app.use(session({
     name: 'mesa-platform-admin.sid',
     secret: adminSessionSecret,
     resave: false,
     saveUninitialized: false,
-    store: MongoStore.create({
-      mongoUrl: adminMongoUri,
-      collectionName: 'platformAdminSessions',
-      ttl: 24 * 60 * 60,
-      touchAfter: 3600
-    }),
-    cookie: { httpOnly: true, sameSite: 'strict', secure: false, maxAge: 24 * 60 * 60 * 1000, path: '/' }
+    store: new LocalAdminSessionStore(),
+    cookie: { httpOnly: true, sameSite: 'strict', secure: false, maxAge: ONE_DAY_MS, path: '/' }
   }));
 
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
