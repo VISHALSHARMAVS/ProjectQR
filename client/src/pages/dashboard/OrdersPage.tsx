@@ -163,6 +163,19 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
     }
   });
 
+  const addRushMutation = useMutation({
+    mutationFn: (orderId: string) =>
+      api.patch<{ order: OrderRecord }>(`/restaurant/orders/${orderId}/eta`, { addMinutes: 5 }),
+    onSuccess: () => {
+      setNotice('Added +5 mins rush buffer to order ETA.');
+      void queryClient.invalidateQueries({ queryKey: ['staff-orders'] });
+      window.setTimeout(() => setNotice(''), 3000);
+    },
+    onError: (cause: Error) => {
+      setError(cause instanceof ApiError ? cause.message : 'Could not update ETA.');
+    }
+  });
+
   const settleMutation = useMutation({
     mutationFn: ({
       orderId,
@@ -428,8 +441,13 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
               <StatusPill status={order.status} />
             </div>
           </header>
-          <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span className="pill gray">{elapsedSince(order.createdAt, now)}</span>
+            {isActiveStatus && order.estimatedMinMinutes && order.estimatedMaxMinutes && (
+              <span className="pill green" style={{ fontSize: 11, fontWeight: 700 }}>
+                ⏱️ ETA {order.estimatedMinMinutes}–{order.estimatedMaxMinutes}m
+              </span>
+            )}
             {urgencyBadge}
           </div>                <ul className="order-items">
                   {order.items.map((item, idx) => (
@@ -471,6 +489,17 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
                   >
                     🖨️ KOT
                   </button>
+                  {isActiveStatus && (
+                    <button
+                      type="button"
+                      className="btn secondary small"
+                      disabled={addRushMutation.isPending}
+                      onClick={() => addRushMutation.mutate(order.id)}
+                      title="Add +5 mins kitchen rush delay to guest ETA"
+                    >
+                      ⏱️ +5m
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn secondary small"

@@ -14,6 +14,7 @@ import { AppError } from '../utils/errors.js';
 import { calculateSubtotal, nextOrderStatus, resolveMenuItemLinePricing } from '../utils/orderRules.js';
 import { decrementOrderStock, rollbackOrderStock } from '../utils/stockControl.js';
 import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
+import { estimateOrderEtaRange, recordCompletedPrepTime } from '../utils/prepTimeLearner.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 
@@ -87,6 +88,9 @@ function serializeOrder(order: OrderDoc, tableInfo: { label: string; needsCleari
     transactionReference: order.transactionReference || '',
     notes: order.notes,
     rejectionReason: order.rejectionReason,
+    estimatedMinMinutes: order.estimatedMinMinutes ?? null,
+    estimatedMaxMinutes: order.estimatedMaxMinutes ?? null,
+    extraPrepMinutes: order.extraPrepMinutes ?? 0,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt
   };
@@ -106,11 +110,12 @@ customerOrders.post('/', async (req, res) => {
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Check your order details.');
   const { sessionId, restaurantId, tableId, customerId } = req.customer!;
   const ids = parsed.data.items.map((item) => item.menuItemId);
-  const [duplicate, table, restaurant, menuItems] = await Promise.all([
+  const [duplicate, table, restaurant, menuItems, activeKitchenOrders] = await Promise.all([
     Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }),
     DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })).select('_id label needsClearing active').lean(),
     Restaurant.findOne({ _id: restaurantId, active: true }).select('_id active').lean(),
-    MenuItem.find(tenantFilter(restaurantId, { _id: { $in: ids }, available: true })).lean()
+    MenuItem.find(tenantFilter(restaurantId, { _id: { $in: ids }, available: true })).lean(),
+    Order.countDocuments({ restaurantId, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } })
   ]);
   if (duplicate) {
     return res.status(200).json({ order: serializeOrder(duplicate as unknown as OrderDoc, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) }) });
@@ -158,6 +163,7 @@ customerOrders.post('/', async (req, res) => {
     socket: orderSocket
   });
 
+  const eta = estimateOrderEtaRange(menuItems, activeKitchenOrders);
   const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
   const tabId = req.customer!.tabId || 'main';
   const tabLabel = req.customer!.tabLabel || 'Main Table';
@@ -172,7 +178,10 @@ customerOrders.post('/', async (req, res) => {
     totalPaise: subtotalPaise,
     notes: parsed.data.notes,
     status: 'NEW',
-    statusHistory: [{ status: 'NEW', at: new Date(), note: '' }]
+    statusHistory: [{ status: 'NEW', at: new Date(), note: '' }],
+    estimatedMinMinutes: eta.estimatedMinMinutes,
+    estimatedMaxMinutes: eta.estimatedMaxMinutes,
+    extraPrepMinutes: 0
   });
   try {
     await order.save();
@@ -379,6 +388,8 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
   });
 
   const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
+  const activeKitchenOrders = await Order.countDocuments({ restaurantId, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } });
+  const staffEta = estimateOrderEtaRange(menuItems, activeKitchenOrders);
   const staffName = req.staff?.name || 'Staff';
   const order = new Order({
     restaurantId,
@@ -394,7 +405,10 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     statusHistory: [
       { status: 'NEW', at: new Date(), note: `Punched by ${staffName}` },
       { status: 'ACCEPTED', at: new Date(), note: 'Accepted by staff' }
-    ]
+    ],
+    estimatedMinMinutes: staffEta.estimatedMinMinutes,
+    estimatedMaxMinutes: staffEta.estimatedMaxMinutes,
+    extraPrepMinutes: 0
   });
 
   try {
@@ -432,12 +446,45 @@ restaurantOrders.patch('/:id/status', async (req, res) => {
     { returnDocument: 'after' }
   ) as unknown as OrderDoc | null;
   if (!updated) throw new AppError(409, 'ORDER_CHANGED', 'This order changed. Refresh the order and try again.');
+  if (status === 'READY') {
+    void recordCompletedPrepTime(updated, now);
+  }
   const [table, customerSession] = await Promise.all([
     DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing'),
     CustomerSession.findById(updated.customerSessionId).select('_id')
   ]);
   const response = serializeOrder(updated, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) });
   const event = { id: response.id, orderNumber: response.orderNumber, status: response.status, updatedAt: response.updatedAt, ...(status === 'REJECTED' ? { rejectionReason: response.rejectionReason } : {}) };
+  orderSocket?.to(`restaurant:${req.staff!.restaurantId}`).emit('order:status', event);
+  if (customerSession) orderSocket?.to(`customer:${customerSession._id}`).emit('order:status', event);
+  orderSocket?.to(`table:${updated.tableId}`).emit('order:status', event);
+  res.json({ order: response });
+});
+
+restaurantOrders.patch('/:id/eta', async (req, res) => {
+  if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid order identifier.');
+  const parsed = z.object({ addMinutes: z.number().int().min(1).max(60).default(5) }).safeParse(req.body ?? {});
+  if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', 'Provide a valid rush delay in minutes (1–60).');
+
+  const updated = await Order.findOneAndUpdate(
+    tenantFilter(req.staff!.restaurantId, { _id: req.params.id, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } }),
+    {
+      $inc: {
+        extraPrepMinutes: parsed.data.addMinutes,
+        estimatedMinMinutes: parsed.data.addMinutes,
+        estimatedMaxMinutes: parsed.data.addMinutes
+      }
+    },
+    { returnDocument: 'after' }
+  ) as unknown as OrderDoc | null;
+  if (!updated) throw new AppError(409, 'ORDER_NOT_ACTIVE', 'Only active kitchen orders can have extra rush time added.');
+
+  const [table, customerSession] = await Promise.all([
+    DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing'),
+    CustomerSession.findById(updated.customerSessionId).select('_id')
+  ]);
+  const response = serializeOrder(updated, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) });
+  const event = { id: response.id, orderNumber: response.orderNumber, status: response.status, updatedAt: response.updatedAt };
   orderSocket?.to(`restaurant:${req.staff!.restaurantId}`).emit('order:status', event);
   if (customerSession) orderSocket?.to(`customer:${customerSession._id}`).emit('order:status', event);
   orderSocket?.to(`table:${updated.tableId}`).emit('order:status', event);

@@ -54,7 +54,10 @@ const orderSchema = new Schema({
   gatewayPaymentId: { type: String, trim: true, default: '' },
   transactionReference: { type: String, trim: true, default: '' },
   notes: { type: String, trim: true, maxlength: 500, default: '' },
-  rejectionReason: { type: String, trim: true, maxlength: 300, default: '' }
+  rejectionReason: { type: String, trim: true, maxlength: 300, default: '' },
+  estimatedMinMinutes: { type: Number, min: 1, max: 600, default: null },
+  estimatedMaxMinutes: { type: Number, min: 1, max: 600, default: null },
+  extraPrepMinutes: { type: Number, min: 0, max: 180, default: 0 }
 }, { timestamps: true });
 orderSchema.index({ restaurantId: 1, createdAt: -1 });
 orderSchema.index({ restaurantId: 1, status: 1, createdAt: 1 });
@@ -105,6 +108,9 @@ export interface OrderDoc {
   transactionReference?: string;
   notes: string;
   rejectionReason: string;
+  estimatedMinMinutes?: number | null;
+  estimatedMaxMinutes?: number | null;
+  extraPrepMinutes?: number;
   createdAt: Date;
   updatedAt: Date;
 }

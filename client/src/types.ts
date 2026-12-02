@@ -255,6 +255,9 @@ export interface OrderRecord {
   transactionReference?: string | null;
   notes: string;
   rejectionReason: string;
+  estimatedMinMinutes?: number | null;
+  estimatedMaxMinutes?: number | null;
+  extraPrepMinutes?: number;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
@@ -71,6 +71,12 @@ export default function TrackingPage() {
     retry: false
   });
   const [lang] = useGuestLang(sessionQuery.data?.restaurant?.defaultLanguage);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const orderQuery = useQuery({
     queryKey: ['customer-order', orderId, token],
@@ -368,6 +374,33 @@ export default function TrackingPage() {
         <p className="muted" style={{ fontSize: 11, margin: '8px 0 0' }}>
           Placed {elapsedSince(order.createdAt)} · Real-time kitchen tracking
         </p>
+        {['NEW', 'ACCEPTED', 'PREPARING'].includes(order.status) && order.estimatedMinMinutes && order.estimatedMaxMinutes && (() => {
+          const elapsedMins = Math.floor((nowMs - new Date(order.createdAt).getTime()) / 60_000);
+          const isOverdue = elapsedMins >= order.estimatedMaxMinutes;
+          const remMin = Math.max(1, order.estimatedMinMinutes - elapsedMins);
+          const remMax = Math.max(remMin + 2, order.estimatedMaxMinutes - elapsedMins);
+          return (
+            <div style={{
+              marginTop: 10,
+              padding: '8px 12px',
+              borderRadius: 10,
+              background: 'var(--soft-green)',
+              border: '1px solid var(--brand-border, var(--line))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              fontSize: 12.5
+            }}>
+              <strong style={{ color: 'var(--ink)' }}>
+                {isOverdue ? '⏱️ Arriving shortly' : `⏱️ Est. ${remMin}–${remMax} mins`}
+              </strong>
+              <span className="muted" style={{ fontSize: 11 }}>
+                {order.extraPrepMinutes ? `Includes +${order.extraPrepMinutes}m kitchen rush` : 'Live kitchen estimate'}
+              </span>
+            </div>
+          );
+        })()}
       </section>
 
       <section className="customer-card surface">

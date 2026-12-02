@@ -58,6 +58,8 @@ const menuItemSchema = new Schema({
   servingLabel: { type: String, trim: true, maxlength: 40, default: '' },
   nutrition: { type: nutritionSchema, default: () => ({}) },
   preparationMinutes: { type: Number, min: 1, max: 600, default: null },
+  learnedPrepMinutes: { type: Number, min: 1, max: 600, default: null },
+  prepSampleCount: { type: Number, min: 0, default: 0 },
   displayOrder: { type: Number, min: 0, default: 0 },
   isBestseller: { type: Boolean, default: false },
   isChefSpecial: { type: Boolean, default: false }
@@ -97,6 +99,8 @@ export interface MenuItemDoc {
   servingLabel?: string;
   nutrition?: NutritionInfo;
   preparationMinutes: number | null;
+  learnedPrepMinutes?: number | null;
+  prepSampleCount?: number;
   displayOrder: number;
   isBestseller?: boolean;
   isChefSpecial?: boolean;
