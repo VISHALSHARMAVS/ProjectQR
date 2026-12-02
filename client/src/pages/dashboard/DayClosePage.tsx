@@ -10,6 +10,8 @@ import type { DayCloseReport, OrderRecord } from '../../types';
 export default function DayClosePage() {
   const staff = useStaff();
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [exportingTally, setExportingTally] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ['day-close-report', selectedDate],
@@ -36,6 +38,33 @@ export default function DayClosePage() {
   const { report } = query.data;
   const isToday = selectedDate === new Date().toISOString().slice(0, 10);
   const restaurantName = staff.data?.restaurant?.name || report.restaurantName || 'Restaurant';
+
+  const downloadTallyXml = async () => {
+    setExportError(null);
+    setExportingTally(true);
+    try {
+      const response = await fetch(`/api/restaurant/day-close/tally-xml?date=${encodeURIComponent(selectedDate)}`, {
+        credentials: 'include'
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: { message?: string } };
+        throw new Error(body.error?.message ?? 'Could not export Tally XML.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `mesa-tally-${selectedDate}.xml`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Could not export Tally XML.');
+    } finally {
+      setExportingTally(false);
+    }
+  };
 
   return (
     <>
@@ -83,6 +112,19 @@ export default function DayClosePage() {
           </div>
           <button
             type="button"
+            className="btn secondary small"
+            onClick={() => void downloadTallyXml()}
+            disabled={exportingTally || report.netSalesPaise <= 0}
+            title={
+              report.netSalesPaise <= 0
+                ? 'No paid sales to export for this date'
+                : 'Download TallyPrime XML Sales Voucher for Gateway of Tally → Import Data → Vouchers'
+            }
+          >
+            {exportingTally ? 'Exporting…' : '📥 Export Tally XML'}
+          </button>
+          <button
+            type="button"
             className="btn small"
             onClick={() => printZReport(report)}
             title="Print 80mm Cashier Day-Close Z-Report slip"
@@ -91,6 +133,12 @@ export default function DayClosePage() {
           </button>
         </div>
       </div>
+
+      {exportError && (
+        <div className="notice" style={{ marginTop: 12, borderColor: '#dc2626', color: '#991b1b', background: '#fef2f2' }}>
+          {exportError}
+        </div>
+      )}
 
       {/* Primary Financial Reconciliation Cards */}
       <section className="stat-grid" style={{ marginTop: 20 }}>

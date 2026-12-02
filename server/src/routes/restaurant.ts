@@ -18,6 +18,7 @@ import { getOrderSocket } from './orders.js';
 import { saveMenuImage } from '../services/imageStorage.js';
 import { hashPassword } from '../services/password.js';
 import { AppError } from '../utils/errors.js';
+import { buildTallyDayCloseXml } from '../utils/tallyExport.js';
 import { labelSchema, objectIdSchema, phoneSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 
@@ -94,12 +95,10 @@ restaurantRouter.get('/dashboard', async (req, res) => {
   });
 });
 
-restaurantRouter.get('/day-close', requireAnyPermission('canCloseRegister', 'canViewFinancials'), async (req, res) => {
-  const restaurantId = req.staff!.restaurantId;
+async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: string) {
   const restaurant = await Restaurant.findById(restaurantId).select('name gstin gstPercentage');
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
 
-  const dateParam = typeof req.query.date === 'string' ? req.query.date : '';
   let targetDate = new Date();
   if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
     const [y, m, d] = dateParam.split('-').map(Number);
@@ -213,30 +212,59 @@ restaurantRouter.get('/day-close', requireAnyPermission('canCloseRegister', 'can
   const sgstPaise = totalGstPaise - cgstPaise;
   const averageOrderValuePaise = paidOrders > 0 ? Math.round(netSalesPaise / paidOrders) : 0;
 
-  res.json({
-    report: {
-      date: startOfDay.toISOString().slice(0, 10),
-      restaurantName: restaurant.name,
-      gstin: restaurant.gstin || '',
-      gstPercentage,
-      grossSalesPaise,
-      totalDiscountsPaise,
-      netSalesPaise,
-      taxableAmountPaise,
-      cgstPaise,
-      sgstPaise,
-      tenders,
-      orderCounts: {
-        totalOrders: paidOrders + unpaidOrders,
-        paidOrders,
-        unpaidOrders,
-        rejectedOrders,
-        totalItemsSold,
-        averageOrderValuePaise
-      },
-      settledOrders: settledOrdersList
-    }
+  return {
+    date: startOfDay.toISOString().slice(0, 10),
+    restaurantName: restaurant.name,
+    gstin: restaurant.gstin || '',
+    gstPercentage,
+    grossSalesPaise,
+    totalDiscountsPaise,
+    netSalesPaise,
+    taxableAmountPaise,
+    cgstPaise,
+    sgstPaise,
+    tenders,
+    orderCounts: {
+      totalOrders: paidOrders + unpaidOrders,
+      paidOrders,
+      unpaidOrders,
+      rejectedOrders,
+      totalItemsSold,
+      averageOrderValuePaise
+    },
+    settledOrders: settledOrdersList
+  };
+}
+
+restaurantRouter.get('/day-close', requireAnyPermission('canCloseRegister', 'canViewFinancials'), async (req, res) => {
+  const dateParam = typeof req.query.date === 'string' ? req.query.date : '';
+  const report = await computeDayCloseReport(req.staff!.restaurantId, dateParam);
+  res.json({ report });
+});
+
+restaurantRouter.get('/day-close/tally-xml', requireAnyPermission('canCloseRegister', 'canViewFinancials'), async (req, res) => {
+  const dateParam = typeof req.query.date === 'string' ? req.query.date : '';
+  const report = await computeDayCloseReport(req.staff!.restaurantId, dateParam);
+  if (report.netSalesPaise <= 0) {
+    throw new AppError(400, 'NO_PAID_SALES', 'No paid sales to export to Tally XML for this date.');
+  }
+
+  const xml = buildTallyDayCloseXml({
+    date: report.date,
+    restaurantName: report.restaurantName,
+    gstin: report.gstin,
+    gstPercentage: report.gstPercentage,
+    netSalesPaise: report.netSalesPaise,
+    taxableAmountPaise: report.taxableAmountPaise,
+    cgstPaise: report.cgstPaise,
+    sgstPaise: report.sgstPaise,
+    paidOrders: report.orderCounts.paidOrders,
+    tenders: report.tenders
   });
+
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="mesa-tally-${report.date}.xml"`);
+  res.send(xml);
 });
 
 const settingsSchema = z.object({
