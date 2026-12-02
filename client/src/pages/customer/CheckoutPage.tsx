@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { formatTableLabel, money } from '../../lib/format';
+import { computeCartTotalNutrition, computeLineUnitNutrition } from '../../lib/nutrition';
 import { createIdempotencyKey } from '../../lib/idempotency';
 import { EmptyState, Loading } from '../../components/ui';
 import { ThemeToggle } from '../../components/ThemeToggle';
@@ -227,14 +228,24 @@ export default function CheckoutPage() {
         </div>
 
       <div className="cart-list">
-        {cart.map((line) => (
-          <article className="cart-line" key={line.menuItemId}>
+        {cart.map((line) => {
+          const menuItem = current.get(line.menuItemId);
+          const unitNut = restaurant.showNutritionOnMenu
+            ? computeLineUnitNutrition(menuItem, line.selectedVariant, line.selectedAddons)
+            : null;
+          return (
+          <article className="cart-line" key={`${line.menuItemId}-${line.selectedVariant?.name ?? 'base'}-${(line.selectedAddons ?? []).map((a) => a.name).join(',')}`}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>{localizeText(line.name, current.get(line.menuItemId)?.translations, lang, 'name')}</h3>
+                <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>{localizeText(line.name, menuItem?.translations, lang, 'name')}</h3>
                 {line.selectedVariant && (
                   <span className="pill" style={{ fontSize: 11, background: 'var(--soft-green)', color: 'var(--green-dark)', fontWeight: 650 }}>
                     {line.selectedVariant.name}
+                  </span>
+                )}
+                {unitNut && (
+                  <span className="pill green" style={{ fontSize: 10.5, padding: '2px 7px', fontWeight: 650 }}>
+                    ~{unitNut.caloriesKcal * line.quantity} kcal · {(unitNut.proteinG * line.quantity).toFixed(1)}g P
                   </span>
                 )}
                 {line.addedByName && (
@@ -334,7 +345,8 @@ export default function CheckoutPage() {
               {money(line.quantity * line.unitPricePaise)}
             </span>
           </article>
-        ))}
+          );
+        })}
       </div>
 
       <div className="field" style={{ marginTop: 20 }}>
@@ -351,6 +363,26 @@ export default function CheckoutPage() {
           rows={2}
         />
       </div>
+
+      {restaurant.showNutritionOnMenu && (() => {
+        const cartNut = computeCartTotalNutrition(cart, current);
+        if (cartNut.caloriesKcal <= 0) return null;
+        return (
+          <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 12, background: 'var(--soft-green)', border: '1px solid var(--brand-border, var(--line))' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ fontSize: 13, color: 'var(--ink)' }}>🥗 Meal Nutrition Summary</strong>
+              <strong style={{ fontSize: 13, color: 'var(--green)' }}>~{cartNut.caloriesKcal} kcal</strong>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+              Protein: <strong>{cartNut.proteinG}g</strong> · Carbs: <strong>{cartNut.carbsG}g</strong> · Fat: <strong>{cartNut.fatG}g</strong>
+              {cartNut.fiberG > 0 ? <> · Fiber: <strong>{cartNut.fiberG}g</strong></> : null}
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 4 }}>
+              Approximate nutritional values including selected portions and add-ons.
+            </div>
+          </div>
+        );
+      })()}
 
       <div style={{ marginTop: 18 }}>
         <div className="total-row">

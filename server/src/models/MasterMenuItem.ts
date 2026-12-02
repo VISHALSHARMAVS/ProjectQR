@@ -1,26 +1,28 @@
 import { model, Schema, Types } from 'mongoose';
 
-const masterVariantSchema = new Schema({
-  name: { type: String, required: true, trim: true, maxlength: 60 },
-  pricePaise: { type: Number, required: true, min: 0, max: 100000000, validate: Number.isSafeInteger }
-}, { _id: false });
-
-const masterAddonSchema = new Schema({
-  name: { type: String, required: true, trim: true, maxlength: 60 },
-  pricePaise: { type: Number, required: true, min: 0, max: 100000000, validate: Number.isSafeInteger }
-}, { _id: false });
-
-const masterTranslationSchema = new Schema({
-  name: { type: String, trim: true, maxlength: 120, default: '' },
-  description: { type: String, trim: true, maxlength: 500, default: '' }
-}, { _id: false });
-
 const masterNutritionSchema = new Schema({
   caloriesKcal: { type: Number, min: 0, max: 10000, default: null },
   proteinG: { type: Number, min: 0, max: 1000, default: null },
   carbsG: { type: Number, min: 0, max: 1000, default: null },
   fatG: { type: Number, min: 0, max: 1000, default: null },
   fiberG: { type: Number, min: 0, max: 1000, default: null }
+}, { _id: false });
+
+const masterVariantSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 60 },
+  pricePaise: { type: Number, required: true, min: 0, max: 100000000, validate: Number.isSafeInteger },
+  nutrition: { type: masterNutritionSchema, default: undefined }
+}, { _id: false });
+
+const masterAddonSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 60 },
+  pricePaise: { type: Number, required: true, min: 0, max: 100000000, validate: Number.isSafeInteger },
+  nutrition: { type: masterNutritionSchema, default: undefined }
+}, { _id: false });
+
+const masterTranslationSchema = new Schema({
+  name: { type: String, trim: true, maxlength: 120, default: '' },
+  description: { type: String, trim: true, maxlength: 500, default: '' }
 }, { _id: false });
 
 const masterMenuItemSchema = new Schema({

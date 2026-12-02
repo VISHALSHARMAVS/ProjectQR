@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { formatTableLabel, money } from '../../lib/format';
+import { computeCartTotalNutrition, computeLineUnitNutrition } from '../../lib/nutrition';
 import { DietaryBadge, EmptyState, ErrorPanel, Loading, Modal } from '../../components/ui';
 import { CustomerAssistanceModal } from '../../components/CustomerAssistanceModal';
 import { ReviewModal } from '../../components/ReviewModal';
@@ -100,6 +101,7 @@ export default function CustomerMenuPage() {
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
   const [selectedVariant, setSelectedVariant] = useState<MenuItemVariant | null>(null);
   const [selectedAddons, setSelectedAddons] = useState<MenuItemAddon[]>([]);
+  const [expandedDescIds, setExpandedDescIds] = useState<Set<string>>(new Set());
 
   const updateItemMutation = useMutation({
     mutationFn: ({
@@ -738,7 +740,49 @@ export default function CustomerMenuPage() {
                       )}
                     </div>
 
-                    {item.description && <p className="swiggy-dish-desc">{localizeText(item.description, item.translations, lang, 'description')}</p>}
+                    {item.description && (() => {
+                      const descText = localizeText(item.description, item.translations, lang, 'description');
+                      const isLong = descText.length > 75;
+                      const isExpanded = expandedDescIds.has(item._id);
+                      return (
+                        <div>
+                          <p
+                            className="swiggy-dish-desc"
+                            style={!isExpanded && isLong ? {
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden'
+                            } : undefined}
+                          >
+                            {descText}
+                          </p>
+                          {isLong && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedDescIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(item._id)) next.delete(item._id);
+                                else next.add(item._id);
+                                return next;
+                              })}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                marginTop: 2,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                color: 'var(--brand)',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {isExpanded ? 'Show less' : 'View more'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="swiggy-media-col">
@@ -907,24 +951,37 @@ export default function CustomerMenuPage() {
 
           {/* Bottom Add Action */}
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 14, marginTop: 10 }}>
-            <div style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'center', marginBottom: 8 }}>
-              Inclusive of all taxes (GST)
-            </div>
-            <button
-              type="button"
-              className="btn full"
-              disabled={updateItemMutation.isPending}
-              onClick={() => {
-                updateItemMutation.mutate({
-                  item: customizingItem,
-                  quantity: 1,
-                  variant: selectedVariant,
-                  addons: selectedAddons
-                });
-              }}
-            >
-              {updateItemMutation.isPending ? 'Adding…' : `Add to order · ${money(modalUnitPrice)}`}
-            </button>
+            {(() => {
+              const customNut = restaurant.showNutritionOnMenu
+                ? computeLineUnitNutrition(customizingItem, selectedVariant, selectedAddons)
+                : null;
+              return (
+                <>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'center', marginBottom: 8 }}>
+                    {customNut
+                      ? `~${customNut.caloriesKcal} kcal · ${customNut.proteinG}g Protein · Inclusive of all taxes`
+                      : 'Inclusive of all taxes (GST)'}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn full"
+                    disabled={updateItemMutation.isPending}
+                    onClick={() => {
+                      updateItemMutation.mutate({
+                        item: customizingItem,
+                        quantity: 1,
+                        variant: selectedVariant,
+                        addons: selectedAddons
+                      });
+                    }}
+                  >
+                    {updateItemMutation.isPending
+                      ? 'Adding…'
+                      : `Add to order · ${money(modalUnitPrice)}${customNut ? ` · ~${customNut.caloriesKcal} kcal` : ''}`}
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </Modal>
       )}
@@ -968,17 +1025,7 @@ export default function CustomerMenuPage() {
       {/* Floating Bottom Table Cart Bar */}
       {cart.length > 0 && (() => {
         const itemLookup = new Map(items.map((i) => [i._id, i]));
-        let totalKcal = 0;
-        let totalProtein = 0;
-        for (const line of cart) {
-          const found = itemLookup.get(line.menuItemId);
-          if (found?.nutrition?.caloriesKcal != null) {
-            totalKcal += found.nutrition.caloriesKcal * line.quantity;
-          }
-          if (found?.nutrition?.proteinG != null) {
-            totalProtein += found.nutrition.proteinG * line.quantity;
-          }
-        }
+        const cartNut = computeCartTotalNutrition(cart, itemLookup);
         return (
           <Link className="swiggy-floating-cart-bar" to={`/order/${encodeURIComponent(token)}/checkout`}>
             <div>
@@ -986,8 +1033,8 @@ export default function CustomerMenuPage() {
                 {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'} · {money(subtotal)}
               </div>
               <div style={{ fontSize: 11, opacity: 0.9, marginTop: 1 }}>
-                {restaurant.showNutritionOnMenu && totalKcal > 0
-                  ? `~${Math.round(totalKcal)} kcal · ${totalProtein.toFixed(1)}g Protein · ${formatTableLabel(table.label)}`
+                {restaurant.showNutritionOnMenu && cartNut.caloriesKcal > 0
+                  ? `~${cartNut.caloriesKcal} kcal · ${cartNut.proteinG}g Protein · ${formatTableLabel(table.label)}`
                   : `Shared with ${formatTableLabel(table.label)}`}
               </div>
             </div>

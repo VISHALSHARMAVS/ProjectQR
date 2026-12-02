@@ -7,6 +7,19 @@ export interface MasterNutritionDefault {
   fiberG: number;
 }
 
+export const ADDON_NUTRITION_DEFAULTS: Record<string, Omit<MasterNutritionDefault, 'servingLabel'>> = {
+  'extra ghee': { caloriesKcal: 90, proteinG: 0, carbsG: 0, fatG: 10.0, fiberG: 0 },
+  'amul butter': { caloriesKcal: 72, proteinG: 0.1, carbsG: 0, fatG: 8.1, fiberG: 0 },
+  'cheese': { caloriesKcal: 95, proteinG: 6.0, carbsG: 1.0, fatG: 7.5, fiberG: 0 },
+  'amul cheese': { caloriesKcal: 95, proteinG: 6.0, carbsG: 1.0, fatG: 7.5, fiberG: 0 },
+  'extra mozzarella': { caloriesKcal: 110, proteinG: 7.5, carbsG: 1.2, fatG: 8.5, fiberG: 0 },
+  'cheese dip': { caloriesKcal: 110, proteinG: 2.0, carbsG: 3.5, fatG: 9.8, fiberG: 0 },
+  'extra pav pair': { caloriesKcal: 180, proteinG: 5.0, carbsG: 34.0, fatG: 2.2, fiberG: 1.4 },
+  'curd bowl': { caloriesKcal: 65, proteinG: 3.5, carbsG: 4.8, fatG: 3.5, fiberG: 0 },
+  'vanilla ice cream scoop': { caloriesKcal: 135, proteinG: 2.2, carbsG: 16.0, fatG: 7.0, fiberG: 0 },
+  'hazelnut syrup': { caloriesKcal: 60, proteinG: 0, carbsG: 15.0, fatG: 0, fiberG: 0 }
+};
+
 /**
  * Standardized nutrition reference values:
  * - Countable / packaged items: per item / unit (e.g. "2 pcs", "1 pc", "300 ml", "1 L")

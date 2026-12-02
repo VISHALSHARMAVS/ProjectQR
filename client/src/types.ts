@@ -103,11 +103,13 @@ export type DietaryType = 'VEG' | 'NON_VEG' | 'EGG';
 export interface MenuItemVariant {
   name: string;
   pricePaise: number;
+  nutrition?: NutritionInfo;
 }
 
 export interface MenuItemAddon {
   name: string;
   pricePaise: number;
+  nutrition?: NutritionInfo;
 }
 
 export interface NutritionInfo {
