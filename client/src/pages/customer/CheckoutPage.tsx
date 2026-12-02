@@ -5,7 +5,7 @@ import { api, ApiError } from '../../lib/api';
 import { formatTableLabel, money } from '../../lib/format';
 import { computeCartTotalNutrition, computeLineUnitNutrition } from '../../lib/nutrition';
 import { createIdempotencyKey } from '../../lib/idempotency';
-import { EmptyState, Loading } from '../../components/ui';
+import { DietaryBadge, EmptyState, Loading } from '../../components/ui';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { useOrderSocket } from '../../hooks/useOrderSocket';
 import { localizeText, t, useGuestLang } from '../../lib/i18n';
@@ -93,6 +93,22 @@ export default function CheckoutPage() {
 
   const cart = tableCartQuery.data?.items ?? [];
 
+  const upsellsQuery = useQuery({
+    queryKey: ['table-cart-upsells', token, cart.map((c) => c.menuItemId).join(',')],
+    queryFn: () => api.get<{
+      upsells: Array<{
+        id: string;
+        name: string;
+        pricePaise: number;
+        dietary: 'VEG' | 'NON_VEG' | 'EGG';
+        imageUrl: string;
+        reason: string;
+      }>;
+    }>(`/customer/cart/upsells?token=${encodeURIComponent(token)}`),
+    enabled: Boolean(session.data && cart.length > 0),
+    retry: false
+  });
+
   const updateItem = useMutation({
     mutationFn: ({
       menuItemId,
@@ -115,7 +131,12 @@ export default function CheckoutPage() {
         selectedAddons: selectedAddons ?? [],
         notes
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['table-cart', token] })
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['table-cart', token] }),
+        queryClient.invalidateQueries({ queryKey: ['table-cart-upsells', token] })
+      ]);
+    }
   });
 
   const current = new Map((menu.data?.items ?? []).map((item) => [item._id, item]));
@@ -348,6 +369,50 @@ export default function CheckoutPage() {
           );
         })}
       </div>
+
+      {upsellsQuery.data && upsellsQuery.data.upsells.length > 0 && (
+        <div style={{ marginTop: 18, padding: 14, borderRadius: 12, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
+          <strong style={{ fontSize: 13, display: 'block', marginBottom: 10, color: 'var(--ink)' }}>
+            ✨ Complete your meal
+          </strong>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+            {upsellsQuery.data.upsells.map((u) => (
+              <div
+                key={u.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  background: 'var(--paper)',
+                  border: '1px solid var(--line)'
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <DietaryBadge type={u.dietary} />
+                    <strong style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</strong>
+                  </div>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                    {money(u.pricePaise)} · {u.reason}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  disabled={updateItem.isPending}
+                  onClick={() => updateItem.mutate({ menuItemId: u.id, quantity: 1 })}
+                  style={{ flexShrink: 0, padding: '4px 10px', fontSize: 12 }}
+                >
+                  + Add
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="field" style={{ marginTop: 20 }}>
         <label htmlFor="order-notes" style={{ fontWeight: 650 }}>

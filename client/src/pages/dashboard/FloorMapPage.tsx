@@ -387,7 +387,7 @@ export default function FloorMapPage() {
                 )}
 
                 {/* Status Badge */}
-                <div style={{ marginBottom: 12 }}>
+                <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span
                     style={{
                       display: 'inline-block',
@@ -402,6 +402,16 @@ export default function FloorMapPage() {
                   >
                     {cfg.label}
                   </span>
+                  {table.isOverdueClearing && (
+                    <span className="pill red" style={{ fontSize: 10, fontWeight: 800 }}>
+                      ⚠️ Clear overdue ({table.clearingWaitMinutes}m)
+                    </span>
+                  )}
+                  {table.avgTurnaroundMinutes != null && (
+                    <span className="muted" style={{ fontSize: 10.5 }}>
+                      ~{table.avgTurnaroundMinutes}m avg
+                    </span>
+                  )}
                 </div>
 
                 {/* Assistance alert preview */}

@@ -7,8 +7,11 @@ const tableSchema = new Schema({
   capacity: { type: Number, min: 1, max: 50, default: null },
   active: { type: Boolean, default: true },
   needsClearing: { type: Boolean, default: false },
+  clearingNeededAt: { type: Date, default: null },
   clearedAt: { type: Date, default: null },
   clearedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  avgTurnaroundMinutes: { type: Number, min: 1, max: 600, default: null },
+  turnaroundSampleCount: { type: Number, min: 0, default: 0 },
   currentPin: { type: String, trim: true, default: null },
   currentPinExpiresAt: { type: Date, default: null }
 }, { timestamps: true });
@@ -22,8 +25,11 @@ export interface DiningTableDoc {
   capacity?: number | null;
   active: boolean;
   needsClearing?: boolean;
+  clearingNeededAt?: Date | null;
   clearedAt?: Date | null;
   clearedBy?: Types.ObjectId | null;
+  avgTurnaroundMinutes?: number | null;
+  turnaroundSampleCount?: number;
   currentPin?: string | null;
   currentPinExpiresAt?: Date | null;
 }

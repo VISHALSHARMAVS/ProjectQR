@@ -59,6 +59,35 @@ export default function OverviewPage() {
       </div>
 
       {/* Real-time Owner Alert for Unresolved Table Complaints */}
+      {metrics.menuItems === 0 && (
+        <div
+          style={{
+            marginBottom: 18,
+            padding: '16px 20px',
+            borderRadius: 14,
+            background: 'var(--soft-green)',
+            border: '1.5px solid var(--green)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            flexWrap: 'wrap'
+          }}
+        >
+          <div>
+            <strong style={{ fontSize: 15, color: 'var(--ink)', display: 'block' }}>
+              🚀 5-Minute Menu Setup
+            </strong>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+              Your menu is empty. Import standardized dishes with Dish IDs, translations &amp; nutrition from the Master Catalog in 1 click.
+            </p>
+          </div>
+          <Link to="/dashboard/menu?importMaster=1" className="btn small" style={{ fontWeight: 700 }}>
+            📚 Import Starter Menu →
+          </Link>
+        </div>
+      )}
+
       {unresolvedAlertCount > 0 && (
         <div
           className="surface"

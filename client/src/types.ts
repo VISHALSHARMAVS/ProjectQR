@@ -194,6 +194,10 @@ export interface LiveTableInfo {
   activeGuestsCount?: number;
   active: boolean;
   needsClearing?: boolean;
+  clearingNeededAt?: string | null;
+  clearingWaitMinutes?: number;
+  isOverdueClearing?: boolean;
+  avgTurnaroundMinutes?: number | null;
   state: TableLiveState;
   pendingRequest: {
     id: string;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { money, paiseFromRupees } from '../../lib/format';
 import { getServingScaleFactor, roundMacro } from '../../lib/nutrition';
@@ -72,9 +72,10 @@ export default function MenuPage() {
   const queryClient = useQueryClient();
   const itemsQuery = useQuery({ queryKey: ['staff-menu'], queryFn: () => api.get<MenuPayload>('/menu') });
   const categoriesQuery = useQuery({ queryKey: ['staff-categories'], queryFn: () => api.get<CategoryPayload>('/categories') });
+  const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<MenuItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [masterModalOpen, setMasterModalOpen] = useState(false);
+  const [masterModalOpen, setMasterModalOpen] = useState(() => searchParams.get('importMaster') === '1');
   const [importNotice, setImportNotice] = useState('');
   const [eanLookupMsg, setEanLookupMsg] = useState('');
   const [eanLookupLoading, setEanLookupLoading] = useState(false);
@@ -431,8 +432,19 @@ export default function MenuPage() {
         {items.length === 0 ? (
           <EmptyState
             title="Your menu is ready to grow"
-            description="Add your first item so customers can start browsing."
-            action={activeCategories.length > 0 ? <button className="btn small" onClick={() => openEdit()}>Add a menu item</button> : undefined}
+            description="Import dishes in seconds from the Master Menu Catalog or add your own custom dish."
+            action={
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button type="button" className="btn small" onClick={() => setMasterModalOpen(true)}>
+                  📚 Import from Master Menu
+                </button>
+                {activeCategories.length > 0 && (
+                  <button type="button" className="btn secondary small" onClick={() => openEdit()}>
+                    Add a custom item
+                  </button>
+                )}
+              </div>
+            }
           />
         ) : filteredItems.length === 0 ? (
           <EmptyState
@@ -812,7 +824,13 @@ export default function MenuPage() {
 
       {masterModalOpen && (
         <MasterCatalogModal
-          onClose={() => setMasterModalOpen(false)}
+          onClose={() => {
+            setMasterModalOpen(false);
+            if (searchParams.has('importMaster')) {
+              searchParams.delete('importMaster');
+              setSearchParams(searchParams, { replace: true });
+            }
+          }}
           onImported={(summary) => {
             setImportNotice(`Imported ${summary.importedCount} dish${summary.importedCount === 1 ? '' : 'es'} from Master Catalog${summary.createdCategoriesCount > 0 ? ` (${summary.createdCategoriesCount} new categor${summary.createdCategoriesCount === 1 ? 'y' : 'ies'} created)` : ''}.`);
           }}

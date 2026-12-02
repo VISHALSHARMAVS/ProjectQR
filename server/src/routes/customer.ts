@@ -19,6 +19,7 @@ import { TableCart } from '../models/TableCart.js';
 import { DevelopmentOtpDelivery, TwilioSmsDelivery, TwilioVerifyDelivery, type OtpDelivery } from '../services/otpDelivery.js';
 import { AppError } from '../utils/errors.js';
 import { resolveMenuItemLinePricing } from '../utils/orderRules.js';
+import { getSmartCartUpsells } from '../utils/cartUpsellLearner.js';
 import { phoneSchema, sanitizePlainText } from '../utils/validation.js';
 import { getOrderSocket } from './orders.js';
 
@@ -766,6 +767,18 @@ customerRouter.get('/cart', requireCustomer, requireCustomerQr, async (req, res)
       addedByName: item.addedByName || 'Guest'
     }))
   });
+});
+
+customerRouter.get('/cart/upsells', requireCustomer, requireCustomerQr, async (req, res) => {
+  const tabId = req.customer!.tabId || 'main';
+  const cart = await TableCart.findOne({ tableId: req.customer!.tableId, tabId, restaurantId: req.customer!.restaurantId }).select('items.menuItemId').lean();
+  const cartIds = (cart?.items || []).map((i) => String(i.menuItemId));
+  const upsells = await getSmartCartUpsells({
+    restaurantId: req.customer!.restaurantId,
+    cartMenuItemIds: cartIds,
+    limit: 3
+  });
+  res.json({ upsells });
 });
 
 customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (req, res) => {

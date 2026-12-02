@@ -15,6 +15,7 @@ import { calculateSubtotal, nextOrderStatus, resolveMenuItemLinePricing } from '
 import { decrementOrderStock, rollbackOrderStock } from '../utils/stockControl.js';
 import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
 import { estimateOrderEtaRange, recordCompletedPrepTime } from '../utils/prepTimeLearner.js';
+import { recordOrderPairings } from '../utils/cartUpsellLearner.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 
@@ -200,6 +201,7 @@ customerOrders.post('/', async (req, res) => {
       quantity: requested.quantity
     }))
   );
+  void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
   await TableCart.findOneAndUpdate({ tableId, tabId, restaurantId }, { $set: { items: [] } });
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   orderSocket?.to(`customer:${sessionId}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
@@ -424,6 +426,7 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
       quantity: requested.quantity
     }))
   );
+  void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   orderSocket?.to(`table:${table._id}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
@@ -550,7 +553,7 @@ export async function settleOrderRecord(params: {
   if (updated.status === 'DELIVERED') {
     await DiningTable.updateOne(
       { _id: updated.tableId, restaurantId: updated.restaurantId },
-      { $set: { needsClearing: true } }
+      { $set: { needsClearing: true, clearingNeededAt: now } }
     );
   }
 

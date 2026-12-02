@@ -480,6 +480,10 @@ tablesRouter.get('/live-status', async (req, res) => {
     }
 
     const totalActiveBillPaise = tableOrders.reduce((sum, o) => sum + o.totalPaise, 0);
+    const clearingNeededAt = table.clearingNeededAt ?? null;
+    const clearingWaitMinutes = table.needsClearing && clearingNeededAt
+      ? Math.max(0, Math.floor((Date.now() - new Date(clearingNeededAt).getTime()) / 60_000))
+      : 0;
 
     return {
       id: String(table._id),
@@ -488,6 +492,10 @@ tablesRouter.get('/live-status', async (req, res) => {
       activeGuestsCount,
       active: table.active,
       needsClearing: Boolean(table.needsClearing),
+      clearingNeededAt,
+      clearingWaitMinutes,
+      isOverdueClearing: Boolean(table.needsClearing && clearingWaitMinutes >= 8),
+      avgTurnaroundMinutes: table.avgTurnaroundMinutes ?? null,
       state,
       pendingRequest: pendingRequest ? {
         id: pendingRequest.id,
@@ -553,9 +561,32 @@ tablesRouter.post('/:id/vacate', async (req, res) => {
   const table = await DiningTable.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }));
   if (!table) throw new AppError(404, 'NOT_FOUND', 'Table not found.');
 
-  // 1. Mark table clean and ready, reset Table PIN defense
+  // 1. Learn dining turnaround time (EMA) from earliest order in this sitting
+  const now = new Date();
+  const earliestVisitOrder = await Order.findOne({
+    restaurantId: req.staff!.restaurantId,
+    tableId: table._id,
+    status: { $ne: 'REJECTED' },
+    createdAt: { $gt: new Date(now.getTime() - 8 * 60 * 60 * 1000) }
+  }).sort({ createdAt: 1 }).select('createdAt').lean();
+
+  if (earliestVisitOrder) {
+    const durationMins = (now.getTime() - new Date(earliestVisitOrder.createdAt).getTime()) / 60_000;
+    if (durationMins >= 5 && durationMins <= 360) {
+      const prevSamples = table.turnaroundSampleCount ?? 0;
+      const prevAvg = table.avgTurnaroundMinutes ?? durationMins;
+      const nextAvg = prevSamples === 0
+        ? Math.round(durationMins)
+        : Math.round((prevAvg * 0.75) + (durationMins * 0.25));
+      table.avgTurnaroundMinutes = Math.min(600, Math.max(1, nextAvg));
+      table.turnaroundSampleCount = prevSamples + 1;
+    }
+  }
+
+  // 2. Mark table clean and ready, reset Table PIN defense
   table.needsClearing = false;
-  table.clearedAt = new Date();
+  table.clearingNeededAt = null;
+  table.clearedAt = now;
   table.clearedBy = req.staff!.id as unknown as import('mongoose').Types.ObjectId;
   table.currentPin = null;
   table.currentPinExpiresAt = null;
@@ -603,7 +634,7 @@ tablesRouter.post('/:id/mark-clearing', async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid table identifier.');
   const table = await DiningTable.findOneAndUpdate(
     tenantFilter(req.staff!.restaurantId, { _id: req.params.id }),
-    { $set: { needsClearing: true } },
+    { $set: { needsClearing: true, clearingNeededAt: new Date() } },
     { returnDocument: 'after' }
   );
   if (!table) throw new AppError(404, 'NOT_FOUND', 'Table not found.');
