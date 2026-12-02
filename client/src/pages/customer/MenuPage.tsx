@@ -9,6 +9,7 @@ import { ReviewModal } from '../../components/ReviewModal';
 import { CategorySheet, type CategoryItem } from '../../components/CategorySheet';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { useOrderSocket } from '../../hooks/useOrderSocket';
+import { playPaymentSuccessChime } from '../../lib/audio';
 import { localizeText, t, useGuestLang } from '../../lib/i18n';
 import { getBrandStyle } from '../../lib/theme';
 import type { Category, CustomerHistory, DietaryType, MenuItem, MenuItemAddon, MenuItemVariant, RestaurantInfo, TableCartLine } from '../../types';
@@ -38,7 +39,21 @@ export default function CustomerMenuPage() {
   const queryClient = useQueryClient();
   const cartKey = `projectqr-cart:${token}`;
   const [reviewOpen, setReviewOpen] = useState(false);
-  useOrderSocket(true);
+  const [settledOrder, setSettledOrder] = useState<{ id?: string; items?: Array<{ menuItemId?: string; name: string }> } | null>(null);
+  useOrderSocket(
+    true,
+    undefined,
+    undefined,
+    undefined,
+    (settledData: unknown) => {
+      const settled = settledData as { id?: string; orderId?: string; items?: Array<{ menuItemId?: string; name: string }> } | undefined;
+      if (settled) {
+        setSettledOrder({ id: settled.id || settled.orderId, items: settled.items });
+      }
+      playPaymentSuccessChime();
+      setReviewOpen(true);
+    }
+  );
   useEffect(() => { void import('./CheckoutPage'); }, []);
   const session = useQuery({ queryKey: ['customer-session', token], queryFn: () => api.get<CustomerSession>(`/customer/session?token=${encodeURIComponent(token)}`), retry: false });
   const [lang] = useGuestLang(session.data?.restaurant?.defaultLanguage);
@@ -967,9 +982,15 @@ export default function CustomerMenuPage() {
         isOpen={reviewOpen}
         onClose={() => setReviewOpen(false)}
         token={token}
+        orderId={settledOrder?.id}
         tableLabel={formatTableLabel(table.label)}
         googleReviewUrl={session.data?.restaurant?.googleReviewUrl}
         enableDishReviews={session.data?.restaurant?.enableDishReviews ?? true}
+        orderedDishes={
+          settledOrder?.items?.length
+            ? settledOrder.items.map((it) => ({ menuItemId: it.menuItemId, name: it.name }))
+            : (historyQuery.data?.favoriteItems ?? []).map((it) => ({ menuItemId: it.menuItemId, name: it.name }))
+        }
       />
     </main>
   );

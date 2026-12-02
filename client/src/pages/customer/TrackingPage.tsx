@@ -104,8 +104,9 @@ export default function TrackingPage() {
     undefined,
     () => setTableVacated(true),
     (settledData: unknown) => {
-      const settled = settledData as { orderId?: string } | undefined;
-      if (!settled?.orderId || settled.orderId === orderId) {
+      const settled = settledData as { id?: string; orderId?: string } | undefined;
+      const settledId = settled?.id || settled?.orderId;
+      if (!settledId || settledId === orderId) {
         playPaymentSuccessChime();
         setReviewOpen(true);
       }
