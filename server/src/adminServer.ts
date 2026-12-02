@@ -22,7 +22,7 @@ import { verifyPassword } from './services/password.js';
 import { DEFAULT_SUBSCRIPTION_PLAN_KEY, ensureDefaultSubscriptionPlan } from './services/subscriptionPricing.js';
 import { analyzeMenuCandidates, parsePdfMenu, parseSpreadsheetMenu } from './utils/menuIngestion.js';
 
-const menuUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const menuUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 } });
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PLATFORM_ADMIN_PORT || 4174);
@@ -713,6 +713,9 @@ class LocalAdminSessionStore extends session.Store {
     const codeName = typeof error === 'object' && error !== null && 'codeName' in error ? error.codeName : undefined;
     const errorName = error instanceof Error ? error.name : 'UnknownError';
     console.error('[local-admin] Request failed:', { name: errorName, code: errorCode, codeName });
+    if (errorName === 'MulterError') {
+      return void res.status(400).json({ error: errorCode === 'LIMIT_FILE_SIZE' ? 'File is too large. Upload a menu file up to 50 MB.' : 'Could not read the uploaded file.' });
+    }
     const databasePermissionError = errorCode === 13 || errorCode === 8000 || codeName === 'Unauthorized';
     const duplicateError = errorCode === 11000;
     const errorMessage = error instanceof Error ? error.message : '';
