@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { money, paiseFromRupees } from '../../lib/format';
+import { getServingScaleFactor, roundMacro } from '../../lib/nutrition';
 import { MasterCatalogModal } from '../../components/MasterCatalogModal';
 import { DietaryBadge, EmptyState, ErrorPanel, Loading, Modal } from '../../components/ui';
 import type { Category, DietaryType, MasterMenuItem, MenuItem, MenuItemAddon, MenuItemVariant } from '../../types';
@@ -77,6 +78,15 @@ export default function MenuPage() {
   const [importNotice, setImportNotice] = useState('');
   const [eanLookupMsg, setEanLookupMsg] = useState('');
   const [eanLookupLoading, setEanLookupLoading] = useState(false);
+  const [servingBaseline, setServingBaseline] = useState<{
+    servingLabel: string;
+    caloriesKcal: number | null;
+    proteinG: number | null;
+    carbsG: number | null;
+    fatG: number | null;
+    fiberG: number | null;
+  } | null>(null);
+  const [macrosManuallyEdited, setMacrosManuallyEdited] = useState(false);
   const [form, setForm] = useState<FormState>(blank);
   const [image, setImage] = useState<File | null>(null);
   const [error, setError] = useState('');
@@ -176,7 +186,20 @@ export default function MenuPage() {
     setImage(null);
     setError('');
     setEanLookupMsg('');
+    setMacrosManuallyEdited(false);
     if (item) {
+      setServingBaseline(
+        item.servingLabel
+          ? {
+              servingLabel: item.servingLabel,
+              caloriesKcal: item.nutrition?.caloriesKcal ?? null,
+              proteinG: item.nutrition?.proteinG ?? null,
+              carbsG: item.nutrition?.carbsG ?? null,
+              fatG: item.nutrition?.fatG ?? null,
+              fiberG: item.nutrition?.fiberG ?? null
+            }
+          : null
+      );
       setForm({
         categoryId: item.categoryId,
         ean: item.ean ?? '',
@@ -205,6 +228,7 @@ export default function MenuPage() {
         mrDescription: item.translations?.mr?.description ?? ''
       });
     } else {
+      setServingBaseline(null);
       setForm({ ...blank, categoryId: activeCategories[0]?._id ?? '' });
     }
   };
@@ -286,6 +310,25 @@ export default function MenuPage() {
     } finally {
       setEanLookupLoading(false);
     }
+  };
+
+  const handleServingChange = (nextServing: string) => {
+    if (!macrosManuallyEdited && servingBaseline) {
+      const factor = getServingScaleFactor(servingBaseline.servingLabel, nextServing);
+      if (factor !== null) {
+        setForm((curr) => ({
+          ...curr,
+          servingLabel: nextServing,
+          caloriesKcal: servingBaseline.caloriesKcal != null ? String(Math.round(servingBaseline.caloriesKcal * factor)) : curr.caloriesKcal,
+          proteinG: servingBaseline.proteinG != null ? String(roundMacro(servingBaseline.proteinG * factor)) : curr.proteinG,
+          carbsG: servingBaseline.carbsG != null ? String(roundMacro(servingBaseline.carbsG * factor)) : curr.carbsG,
+          fatG: servingBaseline.fatG != null ? String(roundMacro(servingBaseline.fatG * factor)) : curr.fatG,
+          fiberG: servingBaseline.fiberG != null ? String(roundMacro(servingBaseline.fiberG * factor)) : curr.fiberG
+        }));
+        return;
+      }
+    }
+    update('servingLabel', nextServing);
   };
 
   return (
@@ -703,29 +746,31 @@ export default function MenuPage() {
               </summary>
               <div className="form-grid" style={{ marginTop: 12 }}>
                 <div className="field">
-                  <label htmlFor="item-serving">Serving / Quantity <span className="muted">(e.g. 100g, 2 pcs, 300 ml)</span></label>
-                  <input id="item-serving" className="input" maxLength={40} value={form.servingLabel} onChange={(e) => update('servingLabel', e.target.value)} placeholder="e.g. 100g or 2 pcs" />
+                  <label htmlFor="item-serving">
+                    Serving / Quantity <span className="muted">(e.g. 100g, 2 pcs, 300 ml — macros auto-scale when unit matches)</span>
+                  </label>
+                  <input id="item-serving" className="input" maxLength={40} value={form.servingLabel} onChange={(e) => handleServingChange(e.target.value)} placeholder="e.g. 100g or 2 pcs" />
                 </div>
-                <div className="toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                  <div className="field" style={{ flex: '1 1 110px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))', gap: 10 }}>
+                  <div className="field" style={{ minWidth: 0 }}>
                     <label htmlFor="item-kcal">Calories (kcal)</label>
-                    <input id="item-kcal" className="input" type="number" min="0" max="10000" step="1" value={form.caloriesKcal} onChange={(e) => update('caloriesKcal', e.target.value)} placeholder="e.g. 240" />
+                    <input id="item-kcal" className="input" style={{ width: '100%', minWidth: 0 }} type="number" min="0" max="10000" step="1" value={form.caloriesKcal} onChange={(e) => { setMacrosManuallyEdited(true); update('caloriesKcal', e.target.value); }} placeholder="e.g. 240" />
                   </div>
-                  <div className="field" style={{ flex: '1 1 100px' }}>
+                  <div className="field" style={{ minWidth: 0 }}>
                     <label htmlFor="item-protein">Protein (g)</label>
-                    <input id="item-protein" className="input" type="number" min="0" max="1000" step="0.1" value={form.proteinG} onChange={(e) => update('proteinG', e.target.value)} placeholder="e.g. 12.5" />
+                    <input id="item-protein" className="input" style={{ width: '100%', minWidth: 0 }} type="number" min="0" max="1000" step="0.1" value={form.proteinG} onChange={(e) => { setMacrosManuallyEdited(true); update('proteinG', e.target.value); }} placeholder="e.g. 12.5" />
                   </div>
-                  <div className="field" style={{ flex: '1 1 100px' }}>
+                  <div className="field" style={{ minWidth: 0 }}>
                     <label htmlFor="item-carbs">Carbs (g)</label>
-                    <input id="item-carbs" className="input" type="number" min="0" max="1000" step="0.1" value={form.carbsG} onChange={(e) => update('carbsG', e.target.value)} />
+                    <input id="item-carbs" className="input" style={{ width: '100%', minWidth: 0 }} type="number" min="0" max="1000" step="0.1" value={form.carbsG} onChange={(e) => { setMacrosManuallyEdited(true); update('carbsG', e.target.value); }} />
                   </div>
-                  <div className="field" style={{ flex: '1 1 100px' }}>
+                  <div className="field" style={{ minWidth: 0 }}>
                     <label htmlFor="item-fat">Fat (g)</label>
-                    <input id="item-fat" className="input" type="number" min="0" max="1000" step="0.1" value={form.fatG} onChange={(e) => update('fatG', e.target.value)} />
+                    <input id="item-fat" className="input" style={{ width: '100%', minWidth: 0 }} type="number" min="0" max="1000" step="0.1" value={form.fatG} onChange={(e) => { setMacrosManuallyEdited(true); update('fatG', e.target.value); }} />
                   </div>
-                  <div className="field" style={{ flex: '1 1 100px' }}>
+                  <div className="field" style={{ minWidth: 0 }}>
                     <label htmlFor="item-fiber">Fiber (g)</label>
-                    <input id="item-fiber" className="input" type="number" min="0" max="1000" step="0.1" value={form.fiberG} onChange={(e) => update('fiberG', e.target.value)} />
+                    <input id="item-fiber" className="input" style={{ width: '100%', minWidth: 0 }} type="number" min="0" max="1000" step="0.1" value={form.fiberG} onChange={(e) => { setMacrosManuallyEdited(true); update('fiberG', e.target.value); }} />
                   </div>
                 </div>
               </div>

@@ -120,7 +120,7 @@ describe('EAN & Master Menu Catalog Integration', () => {
     expect(clonedDishOne?.pricePaise).toBe(29500);
     expect(clonedDishOne?.description).toBe('Custom Ashwin Misal Pav');
     expect(clonedDishOne?.servingLabel).toBe('250g');
-    expect(clonedDishOne?.nutrition?.caloriesKcal).toBe(165);
+    expect(clonedDishOne?.nutrition?.caloriesKcal).toBe(413);
     await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '9999' }).expect(409);
     await agentA.patch(`/api/menu/${clonedDishOne!._id}`).send({ ean: '1', pricePaise: 35000 }).expect(200);
 

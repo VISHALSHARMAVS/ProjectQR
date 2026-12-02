@@ -8,6 +8,7 @@ import { AppError } from '../utils/errors.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { objectIdSchema, sanitizePlainText } from '../utils/validation.js';
 import { recordMasterImports } from '../utils/masterCatalogLearner.js';
+import { scaleNutritionByServing } from '../utils/nutritionScale.js';
 
 export const masterMenuRouter = Router();
 masterMenuRouter.use(requireStaff);
@@ -177,7 +178,11 @@ masterMenuRouter.post('/import', requirePermission('canEditMenu'), async (req, r
       dailyStock: null,
       dietary: master.dietary,
       servingLabel: entry.servingLabel !== undefined ? sanitizePlainText(entry.servingLabel) : (master.servingLabel ?? ''),
-      nutrition: master.nutrition ?? { caloriesKcal: null, proteinG: null, carbsG: null, fatG: null, fiberG: null },
+      nutrition: scaleNutritionByServing(
+        master.servingLabel ?? '',
+        entry.servingLabel !== undefined ? sanitizePlainText(entry.servingLabel) : (master.servingLabel ?? ''),
+        master.nutrition
+      ),
       preparationMinutes: master.preparationMinutes ?? null,
       displayOrder: 0,
       isBestseller: false,
