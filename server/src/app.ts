@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type Express, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import session, { type Store } from 'express-session';
 import MongoStore from 'connect-mongo';
 import { Server as SocketServer } from 'socket.io';
@@ -102,9 +103,12 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     const host = req.get('host');
+    const proto = req.get('x-forwarded-proto') || (req.secure ? 'https' : 'http');
     if (host && (host.startsWith('projectqr-preview.') || host.startsWith('mesa-preview.'))) {
-      const proto = req.get('x-forwarded-proto') || (req.secure ? 'https' : 'http');
       return res.redirect(301, `${proto}://trymesa.onrender.com${req.originalUrl}`);
+    }
+    if (env.NODE_ENV === 'production' && proto === 'http' && host && req.path !== '/health' && req.path !== '/api/health') {
+      return res.redirect(301, `https://${host}${req.originalUrl}`);
     }
     next();
   });
@@ -160,9 +164,27 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString()
   }));
+
+  const globalApiRateLimit = rateLimit({
+    windowMs: 60 * 1000,
+    limit: env.NODE_ENV === 'test' ? 5000 : 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => req.path.startsWith('/webhooks'),
+    handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Please slow down and try again.' } })
+  });
+  const publicApiRateLimit = rateLimit({
+    windowMs: 60 * 1000,
+    limit: env.NODE_ENV === 'test' ? 2000 : 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ error: { code: 'PUBLIC_RATE_LIMITED', message: 'Too many requests from this network. Please wait a moment.' } })
+  });
+
+  app.use('/api', globalApiRateLimit);
   app.use('/api/webhooks', webhooksRouter);
   app.use('/api/auth', authRouter);
-  app.use('/api/public', publicRouter);
+  app.use('/api/public', publicApiRateLimit, publicRouter);
   app.use('/api/customer', customerRouter);
   app.use('/api/customer/reviews', customerReviewRouter);
   app.use('/api/categories', categoryRouter);

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { fileTypeFromBuffer } from 'file-type';
 import helmet from 'helmet';
 import multer from 'multer';
 import session from 'express-session';
@@ -499,13 +500,27 @@ async function main(): Promise<void> {
       if (!file) return void res.status(400).json({ error: 'Attach a PDF, Excel (.xlsx/.xls), or CSV menu file.' });
 
       const ext = path.extname(file.originalname || '').toLowerCase();
+      const detected = await fileTypeFromBuffer(file.buffer);
       let parsedRows;
       if (ext === '.pdf' || file.mimetype === 'application/pdf') {
+        if (detected?.mime !== 'application/pdf') {
+          return void res.status(400).json({ error: 'Invalid PDF file contents. Upload a genuine PDF document.' });
+        }
         parsedRows = await parsePdfMenu(file.buffer);
-      } else if (['.xlsx', '.xls', '.csv'].includes(ext) || /spreadsheet|excel|csv/i.test(file.mimetype || '')) {
-        parsedRows = parseSpreadsheetMenu(file.buffer);
+      } else if (ext === '.csv') {
+        if (file.buffer.includes(0) || detected) {
+          return void res.status(400).json({ error: 'Invalid CSV file contents. Upload a plain-text UTF-8 CSV file.' });
+        }
+        parsedRows = await parseSpreadsheetMenu(file.buffer, '.csv');
+      } else if (ext === '.xlsx' || /spreadsheetml/i.test(file.mimetype || '')) {
+        const validXlsx = detected?.mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          || detected?.mime === 'application/zip';
+        if (!validXlsx) {
+          return void res.status(400).json({ error: 'Invalid Excel (.xlsx) file contents.' });
+        }
+        parsedRows = await parseSpreadsheetMenu(file.buffer, '.xlsx');
       } else {
-        return void res.status(400).json({ error: 'Unsupported file type. Upload a .pdf, .xlsx, .xls, or .csv file.' });
+        return void res.status(400).json({ error: 'Unsupported file type. Upload a .pdf, .xlsx, or .csv file.' });
       }
 
       if (parsedRows.length === 0) {

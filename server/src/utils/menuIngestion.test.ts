@@ -15,7 +15,7 @@ describe('Menu Ingestion & DIN Deduplication', () => {
     expect(dishSimilarity('Masala Dose', 'Masala Dosa')).toBe(1);
   });
 
-  it('parses CSV/Excel, clusters duplicate variants by consensus, and prevents duplicate DINs', () => {
+  it('parses CSV/Excel, clusters duplicate variants by consensus, and prevents duplicate DINs', async () => {
     const csv = [
       'Dish Name,Price,Category,Dietary',
       'Masala Dosa,120,South Indian,VEG',
@@ -25,7 +25,7 @@ describe('Menu Ingestion & DIN Deduplication', () => {
       'Panner Butter Masala,240,Main Course,VEG'
     ].join('\n');
 
-    const parsed = parseSpreadsheetMenu(Buffer.from(csv, 'utf8'));
+    const parsed = await parseSpreadsheetMenu(Buffer.from(csv, 'utf8'), '.csv');
     expect(parsed).toHaveLength(5);
 
     const existing = [

@@ -1,5 +1,5 @@
+import ExcelJS from 'exceljs';
 import { PDFParse } from 'pdf-parse';
-import * as XLSX from 'xlsx';
 
 export type DietaryType = 'VEG' | 'NON_VEG' | 'EGG';
 
@@ -173,14 +173,63 @@ function cleanDishDisplayName(raw: string): string {
     .slice(0, 120);
 }
 
-export function parseSpreadsheetMenu(buffer: Buffer): ParsedMenuRow[] {
-  const workbook = XLSX.read(buffer, { type: 'buffer' });
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) return [];
-  const sheet = workbook.Sheets[sheetName];
-  if (!sheet) return [];
+function parseCsvMatrix(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
 
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+  for (let i = 0; i < csvText.length; i += 1) {
+    const ch = csvText[i]!;
+    if (inQuotes) {
+      if (ch === '"' && csvText[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && csvText[i + 1] === '\n') i += 1;
+      row.push(field);
+      if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field);
+  if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+export async function parseSpreadsheetMenu(buffer: Buffer, ext: '.csv' | '.xlsx' = '.xlsx'): Promise<ParsedMenuRow[]> {
+  let matrix: unknown[][] = [];
+
+  if (ext === '.csv') {
+    matrix = parseCsvMatrix(buffer.toString('utf8'));
+  } else {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) return [];
+    worksheet.eachRow((excelRow) => {
+      const vals = Array.isArray(excelRow.values) ? excelRow.values.slice(1) : [];
+      matrix.push(vals.map((cell) => {
+        if (cell && typeof cell === 'object' && 'text' in cell) return String((cell as { text: unknown }).text ?? '');
+        if (cell && typeof cell === 'object' && 'result' in cell) return (cell as { result: unknown }).result ?? '';
+        return cell ?? '';
+      }));
+    });
+  }
+
   if (matrix.length === 0) return [];
 
   const firstRow = (matrix[0] ?? []).map((cell) => String(cell ?? '').trim().toLowerCase());
