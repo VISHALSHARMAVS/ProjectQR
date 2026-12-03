@@ -301,8 +301,8 @@ export default function LandingPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 18 }}>
             {[
               {
-                title: '5-minute Master Menu & smart upsells',
-                desc: 'Import standardized dishes with Hindi/Marathi translations and nutrition info in minutes. Mesa automatically learns popular dish pairings and boosts cart size.'
+                title: '5-minute Master Menu, nutrition & upsells',
+                desc: 'Import dishes with Hindi/Marathi translations, serving sizes, and optional kcal/macro nutrition info. Mesa automatically learns popular pairings and boosts cart size.'
               },
               {
                 title: 'Hotel Room Service & Charge to Room',

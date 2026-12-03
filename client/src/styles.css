@@ -383,7 +383,7 @@ p, body, .body-1, .body-2, .body-3, .body-4, .body-5, .body-6 {
   overflow: hidden;
   max-width: 100%;
   box-sizing: border-box;
-  background: var(--dark-green);
+  background: linear-gradient(135deg, #12372c 0%, var(--green-dark, #14532d) 100%);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 20px 48px -12px rgba(18, 55, 44, 0.4);
   color: #ffffff;
