@@ -14,28 +14,28 @@ interface FaqItem {
 
 const faqs: FaqItem[] = [
   {
-    question: 'Does our restaurant need expensive POS hardware to use Mesa?',
-    answer: 'No hardware purchase is required. You can print QR stands for each dining table and your staff can use any existing tablet, smartphone, or kitchen display monitor through a standard web browser.'
+    question: 'Does our restaurant or hotel need expensive POS hardware to use Mesa?',
+    answer: 'No proprietary hardware is required. Print QR stands for your dining tables or hotel rooms, and run Mesa on any existing smartphone, tablet, laptop, or kitchen monitor through a standard web browser.'
   },
   {
-    question: 'Can guests pay by UPI?',
-    answer: 'Online UPI checkout can be enabled when a restaurant connects a supported payment provider and configures payment verification. Otherwise, guests request the bill and restaurant staff handle payment.'
+    question: 'How fast can we set up our menu and go live?',
+    answer: 'Under 5 minutes. Import ready-made dishes with Hindi/Marathi translations, dietary tags, and nutrition info from Mesa’s Master Menu Catalog, or add your own custom items and variants.'
   },
   {
-    question: 'Can friends sitting at the same table order together or split bills?',
-    answer: 'Yes. The first guest to scan generates a four-digit table PIN. Companions who enter the PIN join the shared table cart and bill. Walk-in guests or separate parties who do not have the PIN remain securely isolated on their own separate tab.'
+    question: 'Does Mesa support hotel room service and "Charge to Room"?',
+    answer: 'Yes. You can mark any QR as a Hotel Room, set separate Room Service prices alongside Dine-In rates, and settle bills as "Charge to Room" so your front desk can post them cleanly to guest folios.'
   },
   {
-    question: 'Can I restrict staff from viewing daily revenue and sales margins?',
-    answer: 'Yes. The owner dashboard includes strict role-based permissions. Floor staff and runners only see table statuses and punch orders. Total daily sales, gross margins, and business ledgers are restricted exclusively to owners and managers.'
+    question: 'Can friends at the same table order together—or keep separate bills?',
+    answer: 'Yes. The first guest to scan receives a 4-digit table PIN. Companions who enter the PIN share the table cart and bill, while solo diners or separate parties at the same table stay isolated on their own separate tab.'
   },
   {
-    question: 'How does table-side guest feedback work?',
-    answer: 'At the end of their meal, guests can share immediate dining feedback on their dishes and service. If a guest notes an issue, an instant alert notifies the manager to resolve it table-side before departure. Diners can also easily view your Google Maps listing to share their experience.'
+    question: 'Does Mesa integrate with Tally for our CA and GST accounting?',
+    answer: 'Yes. From Day Close / Z-Report, you can export a balanced TallyPrime XML Sales Voucher in one click—splitting Cash, UPI, Card, Room Charge, Taxable Sales, CGST, and SGST ready for Gateway of Tally import.'
   },
   {
-    question: 'What happens when an item runs out of stock during dinner service?',
-    answer: 'Your kitchen chef or floor captain can tap the out-of-stock toggle on any dish. It reflects immediately across customer table QR menus via real-time websockets, preventing guests from ordering sold-out items.'
+    question: 'How do you prevent stockouts, staff cash discrepancies, and unauthorized voids?',
+    answer: 'Dish-level daily stock automatically marks items Sold Out at zero. Day Close tracks opening cash float, petty-cash pay-outs, and a full Void Audit showing who rejected each order and why—while role permissions keep margins hidden from floor staff.'
   }
 ];
 
@@ -97,7 +97,7 @@ export default function LandingPage() {
                   lineHeight: 1.4
                 }}
               >
-                Restaurant Operating System
+                Restaurant &amp; Hotel Dining OS
               </span>
             </div>
 
@@ -112,7 +112,7 @@ export default function LandingPage() {
                 wordBreak: 'break-word'
               }}
             >
-              The table operating system for independent restaurants
+              The smart QR ordering &amp; floor OS for restaurants and hotels
             </h1>
 
             <p
@@ -125,7 +125,7 @@ export default function LandingPage() {
                 color: 'var(--muted)'
               }}
             >
-              Guests scan their table QR, order together with 4-digit PIN protection, and pay directly via UPI. Orders route instantly to kitchen displays—zero app downloads, 0% platform commission, and no proprietary hardware.
+              Guests scan a table or room QR, order with 4-digit PIN protection, see smart meal upsells, and pay via UPI or Charge to Room. Orders route straight to your kitchen display—and Day Close exports straight to TallyPrime XML with 0% commission.
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -156,7 +156,7 @@ export default function LandingPage() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              <span>Designed for dine-in restaurants, cafes, and bars · Zero proprietary hardware · 14-day free trial</span>
+              <span>For dine-in restaurants, cafes, bars &amp; hotels · 5-min Master Menu setup · 14-day free trial</span>
             </div>
           </div>
 
@@ -178,15 +178,15 @@ export default function LandingPage() {
                   padding: 4
                 }}
               >
-                {/* Card 1: Guest Table Screen */}
+                {/* Card 1: Guest Table & Room Screen */}
                 <div className="glass-card" style={{ borderRadius: 12, padding: 18 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                    <span className="pill green" style={{ fontSize: 11, fontWeight: 600 }}>Guest Experience</span>
+                    <span className="pill green" style={{ fontSize: 11, fontWeight: 600 }}>Guest &amp; Room QR</span>
                     <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Table 4 · PIN Active</span>
                   </div>
-                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Table QR ordering</strong>
+                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Table &amp; Room Service Ordering</strong>
                   <p className="muted" style={{ fontSize: 13, margin: '0 0 14px', lineHeight: 1.5 }}>
-                    Guests scan the table QR code, browse dishes, place an order, and request their bill. Provider-verified UPI is available when configured by the restaurant.
+                    Automatic Dine-In or Room Service pricing, dietary-safe smart upsells in cart, and instant UPI or Charge to Room billing.
                   </p>
                   <div style={{ background: 'var(--paper-elevated)', borderRadius: 8, padding: 10, border: '1px solid var(--line)', fontSize: 12, display: 'flex', justifyContent: 'space-between', color: 'var(--ink)' }}>
                     <span>Dal Makhani, 2x Garlic Naan</span>
@@ -198,11 +198,11 @@ export default function LandingPage() {
                 <div className="glass-card" style={{ borderRadius: 12, padding: 18 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                     <span className="pill orange" style={{ fontSize: 11, fontWeight: 600 }}>Kitchen Display</span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--orange)' }}>Ticket 104 · Cooking</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--orange)' }}>Ticket 104 · 12–15m ETA</span>
                   </div>
-                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Live Preparation Queue</strong>
+                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Self-Learning Kitchen Queue</strong>
                   <p className="muted" style={{ fontSize: 13, margin: '0 0 14px', lineHeight: 1.5 }}>
-                    Orders appear immediately on kitchen screens with audio cues, customer notes, and prep timers.
+                    Live tickets with audio chimes, self-learning prep ETAs, +5m rush controls, and automatic Sold-Out stock deduction.
                   </p>
                   <div style={{ background: 'var(--paper-elevated)', borderRadius: 8, padding: 10, border: '1px solid var(--line)', fontSize: 12, display: 'flex', justifyContent: 'space-between', color: 'var(--ink)' }}>
                     <span>Table 4 · Note: Mild spice</span>
@@ -210,18 +210,18 @@ export default function LandingPage() {
                   </div>
                 </div>
 
-                {/* Card 3: Dining Room Floor Control */}
+                {/* Card 3: Dining Room & Register Control */}
                 <div className="glass-card" style={{ borderRadius: 12, padding: 18 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                    <span className="pill" style={{ fontSize: 11, fontWeight: 600 }}>Floor Control</span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)' }}>8 Tables Active</span>
+                    <span className="pill" style={{ fontSize: 11, fontWeight: 600 }}>Floor &amp; Register</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)' }}>~38m Avg Turnaround</span>
                   </div>
-                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Table Turnover & Monitoring</strong>
+                  <strong style={{ fontSize: 15, display: 'block', marginBottom: 6, color: 'var(--ink)' }}>Pacing, Cash Drawer &amp; Tally</strong>
                   <p className="muted" style={{ fontSize: 13, margin: '0 0 14px', lineHeight: 1.5 }}>
-                    Track dining room capacity, occupied tables, and active bills in real time while sales data stays protected.
+                    Track table turnaround &amp; clearing alerts, log petty-cash pay-outs, audit voided orders, and export TallyPrime XML.
                   </p>
                   <div style={{ background: 'var(--paper-elevated)', borderRadius: 8, padding: 10, border: '1px solid var(--line)', fontSize: 12, display: 'flex', justifyContent: 'space-between', color: 'var(--ink)' }}>
-                    <span>Dining Room Status</span>
+                    <span>Day Close · Tally XML Ready</span>
                     <span style={{ color: 'var(--green)', fontWeight: 600 }}>6 of 8 Occupied</span>
                   </div>
                 </div>
@@ -253,10 +253,10 @@ export default function LandingPage() {
                   </div>
                   <strong style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>The manual paper workflow</strong>
                   <ul style={{ paddingLeft: 18, margin: 0, fontSize: 13, lineHeight: 1.8 }}>
-                    <li>Guests wait repeatedly for staff to bring physical menus, write orders, and split checks</li>
-                    <li>Waiters interrupt service to manually inspect customer phone screens for UPI confirmations</li>
-                    <li>Handwritten tickets are vulnerable to kitchen misplacement, illegible notes, and delay</li>
-                    <li>Disappointed diners leave quietly without staff ever knowing about a dining room issue</li>
+                    <li>Guests wait for printed menus, staff callbacks, and separate check splitting</li>
+                    <li>Cash drawer float, petty-cash pay-outs, and voided bills go untracked</li>
+                    <li>CAs spend hours re-entering daily Z-reports and GST splits into Tally manually</li>
+                    <li>Hotels juggle separate menus and pricing for dine-in tables vs. room service</li>
                   </ul>
                 </div>
               </ScrollReveal>
@@ -266,12 +266,12 @@ export default function LandingPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                     <span className="pill green" style={{ fontSize: 11, fontWeight: 600 }}>Mesa Workflow</span>
                   </div>
-                  <strong style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>The connected table system</strong>
+                  <strong style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>The connected table &amp; room system</strong>
                   <ul style={{ paddingLeft: 18, margin: 0, fontSize: 13, lineHeight: 1.8 }}>
-                    <li>Guests scan their table QR code, browse live dish availability, and place orders directly</li>
-                    <li>Provider-verified UPI updates payment status when configured; otherwise staff handle bill requests</li>
-                    <li>Kitchen display screens organize prep queues by station with accurate order timers</li>
-                    <li>Table-side dining feedback alerts floor managers to guest concerns before diners depart</li>
+                    <li>Guests scan table or room QRs, order with smart upsells, and see live prep ETAs</li>
+                    <li>Cashier Shift Control tracks opening float, pay-outs, safe drops, and voided orders</li>
+                    <li>1-click TallyPrime XML export posts balanced GST vouchers straight to your CA</li>
+                    <li>Dine-in &amp; Room Service rates switch automatically—with Charge to Room settlement</li>
                   </ul>
                 </div>
               </ScrollReveal>
@@ -301,20 +301,20 @@ export default function LandingPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 18 }}>
             {[
               {
-                title: 'Optional verified UPI',
-                desc: 'Restaurants can enable UPI checkout with a supported provider and verified payment callbacks. Staff handle bills when online payments are off.'
+                title: '5-minute Master Menu & smart upsells',
+                desc: 'Import standardized dishes with Hindi/Marathi translations and nutrition info in minutes. Mesa automatically learns popular dish pairings and boosts cart size.'
               },
               {
-                title: 'Role-gated security',
-                desc: 'Control staff privileges so floor servers cannot alter menu prices, void orders after accepting cash, or view total daily sales numbers.'
+                title: 'Hotel Room Service & Charge to Room',
+                desc: 'Tag QRs as Dine-In Tables or Hotel Rooms with separate Room Service pricing. Settle orders as Room Charge for clean front-desk folio posting.'
               },
               {
-                title: 'Table-side guest feedback',
-                desc: 'Diners can leave immediate dish and service feedback before leaving, alerting managers to table-side concerns while providing easy access to your Google Maps listing.'
+                title: 'Cash drawer, Void Audit & Tally XML',
+                desc: 'Track opening till float, petty cash pay-outs, and who voided every rejected order—then export balanced GST vouchers to TallyPrime in one click.'
               },
               {
-                title: 'Four-digit table PIN defense',
-                desc: 'The host generates a 4-digit PIN so dining companions share the table cart, while walk-in strangers and separate parties remain on their own independent bill.'
+                title: '4-digit Table PIN & role-gated security',
+                desc: 'Companions share a table cart with a 4-digit PIN while walk-in strangers stay on separate bills. Floor staff never see owner margins or reports.'
               }
             ].map((b, idx) => (
               <ScrollReveal key={idx} delay={idx * 80}>
@@ -347,20 +347,20 @@ export default function LandingPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 20 }}>
               {[
                 {
-                  title: 'Print & place table QR stands',
-                  desc: 'Generate durable QR stands for each dining table. No proprietary terminals or table hardware required.'
+                  title: 'Import menu & print QR stands',
+                  desc: 'Load your menu from the Master Catalog in 5 minutes and generate QR codes for dining tables or hotel rooms.'
                 },
                 {
                   title: 'Guests scan, join PIN & order',
-                  desc: 'Diners open the menu in any mobile browser, join the shared table tab with a 4-digit PIN, and place items with custom notes.'
+                  desc: 'Diners browse live stock and smart meal pairings in their browser—zero app downloads, with automatic Dine-In or Room rates.'
                 },
                 {
-                  title: 'Kitchen prepares via live KDS',
-                  desc: 'Incoming tickets chime on kitchen screens, displaying table number, preparation timer, and specific item instructions.'
+                  title: 'Kitchen preps with live ETAs',
+                  desc: 'Incoming tickets chime on kitchen displays with self-learning prep times, rush alerts, and automatic stock deduction.'
                 },
                 {
-                  title: 'Bill requests & floor service',
-                  desc: 'Guests request a bill from their phone and staff respond at the table. Restaurants can enable provider-verified UPI when configured.'
+                  title: 'Settle & export to TallyPrime',
+                  desc: 'Close bills via UPI, Cash, Card, or Charge to Room, balance your cash drawer, and download TallyPrime XML at Day Close.'
                 }
               ].map((s, idx) => (
                 <ScrollReveal key={idx} delay={idx * 80}>
@@ -484,10 +484,10 @@ export default function LandingPage() {
                   letterSpacing: '-0.03em'
                 }}
               >
-                Start serving faster tables today
+                Launch your digital floor in 5 minutes
               </h2>
               <p style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: 16, lineHeight: 1.6, margin: '0 auto 28px', maxWidth: 540 }}>
-                Turn your dining tables into seamless checkouts in under 10 minutes. No specialized hardware required.
+                Built for Indian restaurants, cafes, and hotels. Founding partner pricing at ₹699/month with 0% order commission.
               </p>
               <div className="landing-cta-actions" style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <Link
