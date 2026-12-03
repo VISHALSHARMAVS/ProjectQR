@@ -18,6 +18,7 @@ interface FormState {
   name: string;
   description: string;
   price: string;
+  roomServicePrice: string;
   variants: { name: string; price: string }[];
   addons: { name: string; price: string }[];
   imageUrl: string;
@@ -46,6 +47,7 @@ const blank: FormState = {
   name: '',
   description: '',
   price: '',
+  roomServicePrice: '',
   variants: [],
   addons: [],
   imageUrl: '',
@@ -122,12 +124,17 @@ export default function MenuPage() {
         parsedAddons.push({ name: a.name.trim(), pricePaise: aPaise });
       }
 
+      const roomServicePricePaise = form.roomServicePrice.trim() === '' ? null : paiseFromRupees(form.roomServicePrice);
+      if (form.roomServicePrice.trim() !== '' && roomServicePricePaise === null) {
+        throw new Error('Enter a valid room service price in rupees, or leave empty.');
+      }
       const body = {
         categoryId: form.categoryId,
         ean: form.ean.trim().toUpperCase(),
         name: form.name.trim(),
         description: form.description.trim(),
         pricePaise,
+        roomServicePricePaise,
         variants: parsedVariants,
         addons: parsedAddons,
         imageUrl: form.imageUrl.trim(),
@@ -207,6 +214,7 @@ export default function MenuPage() {
         name: item.name,
         description: item.description,
         price: (item.pricePaise / 100).toFixed(2),
+        roomServicePrice: item.roomServicePricePaise != null ? (item.roomServicePricePaise / 100).toFixed(2) : '',
         variants: (item.variants || []).map((v) => ({ name: v.name, price: (v.pricePaise / 100).toFixed(2) })),
         addons: (item.addons || []).map((a) => ({ name: a.name, price: (a.pricePaise / 100).toFixed(2) })),
         imageUrl: item.imageUrl,
@@ -643,9 +651,15 @@ export default function MenuPage() {
               <textarea id="item-description" className="textarea" maxLength={500} value={form.description} onChange={(event) => update('description', event.target.value)} placeholder="Ingredients, taste notes, or preparation style" />
             </div>
 
-            <div className="field">
-              <label htmlFor="item-price">Base Price (₹)</label>
-              <input id="item-price" className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(event) => update('price', event.target.value)} placeholder="245.00" />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+              <div className="field">
+                <label htmlFor="item-price">Dine-In Base Price (₹)</label>
+                <input id="item-price" className="input" type="number" min="0" step="0.01" required value={form.price} onChange={(event) => update('price', event.target.value)} placeholder="245.00" />
+              </div>
+              <div className="field">
+                <label htmlFor="item-room-price">Room Service Price (₹, optional)</label>
+                <input id="item-room-price" className="input" type="number" min="0" step="0.01" value={form.roomServicePrice} onChange={(event) => update('roomServicePrice', event.target.value)} placeholder="Same as dine-in" />
+              </div>
             </div>
 
             {/* Portion Sizes / Variants Section */}

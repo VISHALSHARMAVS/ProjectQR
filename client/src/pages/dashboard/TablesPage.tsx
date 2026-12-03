@@ -20,6 +20,8 @@ export default function TablesPage() {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ['staff-tables'], queryFn: () => api.get<TablesPayload>('/tables') });
   const [label, setLabel] = useState('');
+  const [tableType, setTableType] = useState<'DINE_IN' | 'ROOM'>('DINE_IN');
+  const [roomNumber, setRoomNumber] = useState('');
   const [capacity, setCapacity] = useState('');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<TableRecord | null>(null);
@@ -84,8 +86,13 @@ export default function TablesPage() {
     }
   };
   const create = useMutation({
-    mutationFn: () => api.post('/tables', { label: label.trim(), capacity: parseCapacity(capacity) }),
-    onSuccess: async () => { setLabel(''); setCapacity(''); setError(''); await client.invalidateQueries({ queryKey: ['staff-tables'] }); },
+    mutationFn: () => api.post('/tables', {
+      label: label.trim(),
+      tableType,
+      roomNumber: tableType === 'ROOM' ? (roomNumber.trim() || label.trim()) : '',
+      capacity: parseCapacity(capacity)
+    }),
+    onSuccess: async () => { setLabel(''); setRoomNumber(''); setTableType('DINE_IN'); setCapacity(''); setError(''); await client.invalidateQueries({ queryKey: ['staff-tables'] }); },
     onError: (cause: Error) => setError(cause instanceof ApiError ? cause.message : 'This table could not be created.')
   });
   const save = useMutation({
@@ -245,6 +252,16 @@ export default function TablesPage() {
           Enter a table number (e.g. 1, 2) or section name (e.g. Patio 4, Bar 2, Rooftop 6). Once added, its QR code is generated instantly.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <select
+            className="input"
+            value={tableType}
+            onChange={(event) => setTableType(event.target.value as 'DINE_IN' | 'ROOM')}
+            aria-label="Location type"
+            style={{ flex: '0 1 150px' }}
+          >
+            <option value="DINE_IN">🍽️ Dine-In Table</option>
+            <option value="ROOM">🏨 Hotel Room</option>
+          </select>
           <input
             className="input"
             id="table-label"
@@ -252,9 +269,19 @@ export default function TablesPage() {
             maxLength={40}
             value={label}
             onChange={(event) => setLabel(event.target.value)}
-            placeholder="e.g. Table 1, T-5, Patio 2"
+            placeholder={tableType === 'ROOM' ? 'e.g. Room 204' : 'e.g. Table 1, T-5, Patio 2'}
             style={{ flex: '1 1 200px' }}
           />
+          {tableType === 'ROOM' && (
+            <input
+              className="input"
+              maxLength={20}
+              value={roomNumber}
+              onChange={(event) => setRoomNumber(event.target.value)}
+              placeholder="Room # (e.g. 204)"
+              style={{ flex: '0 1 140px' }}
+            />
+          )}
           <input
             className="input"
             id="table-capacity"
@@ -300,6 +327,9 @@ export default function TablesPage() {
               <tr key={table.id ?? table._id}>
                 <td>
                   <strong style={{ fontSize: 14 }}>{table.label}</strong>
+                  {table.tableType === 'ROOM' && (
+                    <span className="pill" style={{ marginLeft: 8, fontSize: 11 }}>🏨 Room {table.roomNumber || ''}</span>
+                  )}
                 </td>
                 <td>
                   <span className="muted" style={{ fontSize: 13 }}>

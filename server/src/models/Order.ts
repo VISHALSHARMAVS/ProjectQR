@@ -43,7 +43,9 @@ const orderSchema = new Schema({
   subtotalPaise: { type: Number, required: true, min: 0 },
   totalPaise: { type: Number, required: true, min: 0 },
   paymentStatus: { type: String, enum: ['UNPAID', 'PAID'], default: 'UNPAID', index: true },
-  paymentMethod: { type: String, enum: ['CASH', 'UPI', 'CARD', 'OTHER'], default: null },
+  paymentMethod: { type: String, enum: ['CASH', 'UPI', 'CARD', 'ROOM_CHARGE', 'OTHER'], default: null },
+  orderType: { type: String, enum: ['DINE_IN', 'ROOM_SERVICE'], default: 'DINE_IN' },
+  roomNumber: { type: String, trim: true, maxlength: 20, default: '' },
   discountPaise: { type: Number, min: 0, default: 0 },
   discountReason: { type: String, trim: true, maxlength: 100, default: '' },
   finalPaidPaise: { type: Number, min: 0, default: 0 },
@@ -55,6 +57,9 @@ const orderSchema = new Schema({
   transactionReference: { type: String, trim: true, default: '' },
   notes: { type: String, trim: true, maxlength: 500, default: '' },
   rejectionReason: { type: String, trim: true, maxlength: 300, default: '' },
+  rejectedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  rejectedByName: { type: String, trim: true, maxlength: 100, default: '' },
+  rejectedAt: { type: Date, default: null },
   estimatedMinMinutes: { type: Number, min: 1, max: 600, default: null },
   estimatedMaxMinutes: { type: Number, min: 1, max: 600, default: null },
   extraPrepMinutes: { type: Number, min: 0, max: 180, default: 0 }
@@ -96,7 +101,9 @@ export interface OrderDoc {
   subtotalPaise: number;
   totalPaise: number;
   paymentStatus: 'UNPAID' | 'PAID';
-  paymentMethod?: 'CASH' | 'UPI' | 'CARD' | 'OTHER' | null;
+  paymentMethod?: 'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER' | null;
+  orderType?: 'DINE_IN' | 'ROOM_SERVICE';
+  roomNumber?: string;
   discountPaise?: number;
   discountReason?: string;
   finalPaidPaise?: number;
@@ -108,6 +115,9 @@ export interface OrderDoc {
   transactionReference?: string;
   notes: string;
   rejectionReason: string;
+  rejectedByUserId?: Types.ObjectId | null;
+  rejectedByName?: string;
+  rejectedAt?: Date | null;
   estimatedMinMinutes?: number | null;
   estimatedMaxMinutes?: number | null;
   extraPrepMinutes?: number;

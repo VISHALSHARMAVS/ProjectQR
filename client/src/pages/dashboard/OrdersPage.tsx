@@ -60,7 +60,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
   const [rejectionOrder, setRejectionOrder] = useState<OrderRecord | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [settlingOrder, setSettlingOrder] = useState<OrderRecord | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'CARD' | 'OTHER'>('CASH');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER'>('CASH');
   const [discountType, setDiscountType] = useState<'FLAT' | 'PERCENT'>('FLAT');
   const [discountInput, setDiscountInput] = useState('0');
   const [discountReason, setDiscountReason] = useState('');
@@ -184,7 +184,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
       discountReason
     }: {
       orderId: string;
-      paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'OTHER';
+      paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER';
       discountPaise: number;
       discountReason: string;
     }) =>
@@ -646,6 +646,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
                     { id: 'CASH', label: '💵 Cash in Drawer' },
                     { id: 'UPI', label: '📱 UPI / QR Code' },
                     { id: 'CARD', label: '💳 Credit / Debit Card' },
+                    { id: 'ROOM_CHARGE', label: '🏨 Charge to Room' },
                     { id: 'OTHER', label: '✨ Other / Complimentary' }
                   ].map((method) => (
                     <button
@@ -653,7 +654,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
                       key={method.id}
                       className={`btn ${paymentMethod === method.id ? '' : 'secondary'}`}
                       style={{ textAlign: 'left', padding: '12px 10px', fontSize: 13 }}
-                      onClick={() => setPaymentMethod(method.id as 'CASH' | 'UPI' | 'CARD' | 'OTHER')}
+                      onClick={() => setPaymentMethod(method.id as 'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER')}
                     >
                       {method.label}
                     </button>

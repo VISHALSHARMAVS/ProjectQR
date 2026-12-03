@@ -12,12 +12,14 @@ export interface TallyDayCloseInput {
     cashPaise: number;
     upiPaise: number;
     cardPaise: number;
+    roomChargePaise?: number;
     otherPaise: number;
   };
   ledgers?: {
     cash?: string;
     upi?: string;
     card?: string;
+    roomCharge?: string;
     other?: string;
     sales?: string;
     cgst?: string;
@@ -52,6 +54,7 @@ export function buildTallyDayCloseXml(input: TallyDayCloseInput): string {
   const cashLedger = escapeXml(input.ledgers?.cash?.trim() || 'Cash');
   const upiLedger = escapeXml(input.ledgers?.upi?.trim() || 'UPI / Bank');
   const cardLedger = escapeXml(input.ledgers?.card?.trim() || 'Card / Bank');
+  const roomChargeLedger = escapeXml(input.ledgers?.roomCharge?.trim() || 'Hotel Room Folio');
   const otherLedger = escapeXml(input.ledgers?.other?.trim() || 'Other Receipts');
   const salesLedger = escapeXml(input.ledgers?.sales?.trim() || 'Restaurant Sales');
   const cgstLedger = escapeXml(input.ledgers?.cgst?.trim() || 'Output CGST');
@@ -61,6 +64,7 @@ export function buildTallyDayCloseXml(input: TallyDayCloseInput): string {
     { ledger: cashLedger, paise: input.tenders.cashPaise },
     { ledger: upiLedger, paise: input.tenders.upiPaise },
     { ledger: cardLedger, paise: input.tenders.cardPaise },
+    { ledger: roomChargeLedger, paise: input.tenders.roomChargePaise ?? 0 },
     { ledger: otherLedger, paise: input.tenders.otherPaise }
   ].filter((entry) => entry.paise > 0);
 

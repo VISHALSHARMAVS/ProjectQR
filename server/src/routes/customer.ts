@@ -25,7 +25,7 @@ import { getOrderSocket } from './orders.js';
 
 export const publicRouter = Router();
 publicRouter.get('/tables/:token', async (req, res) => {
-  const table = await DiningTable.findOne({ qrToken: req.params.token, active: true }).select('restaurantId label capacity active currentPin currentPinExpiresAt');
+  const table = await DiningTable.findOne({ qrToken: req.params.token, active: true }).select('restaurantId label tableType roomNumber capacity active currentPin currentPinExpiresAt');
   if (!table) throw new AppError(404, 'INVALID_QR', 'This table QR code is invalid or no longer active.');
   const restaurant = await Restaurant.findOne({ _id: table.restaurantId, active: true }).select('name slug description logoUrl brandColor bannerUrl welcomeTagline gstin gstPercentage requireCustomerOtp upiId googleReviewUrl upiPaymentsEnabled paymentGateway enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage');
   if (!restaurant) throw new AppError(404, 'RESTAURANT_UNAVAILABLE', 'This restaurant is not currently accepting orders.');
@@ -45,6 +45,8 @@ publicRouter.get('/tables/:token', async (req, res) => {
     table: {
       id: table.id,
       label: table.label,
+      tableType: table.tableType || 'DINE_IN',
+      roomNumber: table.roomNumber || '',
       hasActiveParty,
       capacity: table.capacity ?? null,
       activeGuestsCount
@@ -645,13 +647,36 @@ async function getMenuHighlights(
 
 customerRouter.get('/menu', requireCustomer, requireCustomerQr, async (req, res) => {
   const restaurantId = req.customer!.restaurantId;
-  const categories = await Category.find({ restaurantId, active: true }).sort({ displayOrder: 1, name: 1 }).lean();
-  const items = await MenuItem.find({ restaurantId, categoryId: { $in: categories.map((category) => category._id) } }).sort({ displayOrder: 1, name: 1 }).lean();
+  const [categories, rawItems, table] = await Promise.all([
+    Category.find({ restaurantId, active: true }).sort({ displayOrder: 1, name: 1 }).lean(),
+    MenuItem.find({ restaurantId }).sort({ displayOrder: 1, name: 1 }).lean(),
+    DiningTable.findById(req.customer!.tableId).select('tableType roomNumber').lean()
+  ]);
+  const catIds = new Set(categories.map((c) => String(c._id)));
+  const isRoomService = table?.tableType === 'ROOM';
+  const items = rawItems
+    .filter((item) => catIds.has(String(item.categoryId)))
+    .map((item) => {
+      if (!isRoomService || item.roomServicePricePaise === null || item.roomServicePricePaise === undefined) {
+        return item;
+      }
+      const delta = item.roomServicePricePaise - item.pricePaise;
+      return {
+        ...item,
+        dineInPricePaise: item.pricePaise,
+        pricePaise: item.roomServicePricePaise,
+        variants: Array.isArray(item.variants)
+          ? item.variants.map((v) => ({ ...v, pricePaise: Math.max(0, v.pricePaise + delta) }))
+          : []
+      };
+    });
   const availableItemIds = new Set(items.filter((i) => i.available).map((i) => String(i._id)));
   const highlights = await getMenuHighlights(String(restaurantId), availableItemIds);
   res.json({
     categories,
     items,
+    isRoomService,
+    roomNumber: table?.roomNumber || '',
     todaysWinner: highlights.todaysWinner,
     bestsellerItemIds: highlights.bestsellerItemIds,
     topRatedItemIds: highlights.topRatedItemIds
@@ -785,9 +810,10 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
   const parsed = cartItemSchema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Invalid item input.');
 
-  const [customer, menuItem] = await Promise.all([
+  const [customer, menuItem, table] = await Promise.all([
     Customer.findById(req.customer!.customerId).select('name'),
-    MenuItem.findOne({ _id: parsed.data.menuItemId, restaurantId: req.customer!.restaurantId, available: true })
+    MenuItem.findOne({ _id: parsed.data.menuItemId, restaurantId: req.customer!.restaurantId, available: true }),
+    DiningTable.findById(req.customer!.tableId).select('tableType').lean()
   ]);
   if (!menuItem) throw new AppError(409, 'ITEM_UNAVAILABLE', 'This menu item is currently unavailable.');
   if (parsed.data.quantity > 0 && menuItem.dailyStock !== null && menuItem.dailyStock !== undefined && parsed.data.quantity > menuItem.dailyStock) {
@@ -801,7 +827,8 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
   const { unitPricePaise: calculatedUnitPrice, validatedVariant, validatedAddons } = resolveMenuItemLinePricing(
     menuItem,
     parsed.data.selectedVariant,
-    parsed.data.selectedAddons
+    parsed.data.selectedAddons,
+    table?.tableType === 'ROOM'
   );
 
   const variantName = validatedVariant?.name || '';

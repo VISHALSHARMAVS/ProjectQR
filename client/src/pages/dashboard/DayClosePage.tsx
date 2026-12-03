@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { formatTableLabel, money } from '../../lib/format';
 import { EmptyState, ErrorPanel, Loading } from '../../components/ui';
@@ -9,9 +9,23 @@ import type { DayCloseReport, OrderRecord } from '../../types';
 
 export default function DayClosePage() {
   const staff = useStaff();
+  const queryClient = useQueryClient();
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [exportingTally, setExportingTally] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [drawerType, setDrawerType] = useState<'OPENING_FLOAT' | 'PAY_IN' | 'PAY_OUT' | 'SAFE_DROP'>('PAY_OUT');
+  const [drawerRupees, setDrawerRupees] = useState('');
+  const [drawerReason, setDrawerReason] = useState('');
+
+  const cashMovementMutation = useMutation({
+    mutationFn: (payload: { date: string; type: 'OPENING_FLOAT' | 'PAY_IN' | 'PAY_OUT' | 'SAFE_DROP'; amountPaise: number; reason: string }) =>
+      api.post('/restaurant/day-close/cash-movements', payload),
+    onSuccess: () => {
+      setDrawerRupees('');
+      setDrawerReason('');
+      void queryClient.invalidateQueries({ queryKey: ['day-close-report', selectedDate] });
+    }
+  });
 
   const query = useQuery({
     queryKey: ['day-close-report', selectedDate],
@@ -167,6 +181,120 @@ export default function DayClosePage() {
           <div className="stat-value">{money(report.tenders.cardPaise)}</div>
           <div className="stat-caption">Debit/Credit POS card terminal settlement slips</div>
         </article>
+
+        {(report.tenders.roomChargePaise ?? 0) > 0 && (
+          <article className="stat-card surface" style={{ borderLeft: '4px solid #0284c7' }}>
+            <div className="eyebrow">🏨 Charged to Room</div>
+            <div className="stat-value">{money(report.tenders.roomChargePaise ?? 0)}</div>
+            <div className="stat-caption">Room-service &amp; dine-in bills posted to hotel room folios</div>
+          </article>
+        )}
+      </section>
+
+      {/* Shift Cash Drawer Control */}
+      <section className="surface" style={{ padding: 18, marginTop: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+          <div>
+            <h3 style={{ fontSize: 16, margin: 0 }}>💵 Shift Cash Drawer Control</h3>
+            <p className="muted" style={{ margin: '2px 0 0', fontSize: 12 }}>
+              Track opening float, petty cash pay-outs (ice/milk/supplies), pay-ins, and safe drops.
+            </p>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div className="eyebrow">Expected Cash in Drawer</div>
+            <strong style={{ fontSize: 20, color: 'var(--green)' }}>
+              {money(report.cashDrawer?.expectedDrawerCashPaise ?? report.tenders.cashPaise)}
+            </strong>
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10, marginBottom: 14, fontSize: 13 }}>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+            <div className="muted" style={{ fontSize: 11 }}>Opening Float</div>
+            <strong>{money(report.cashDrawer?.openingFloatPaise ?? 0)}</strong>
+          </div>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+            <div className="muted" style={{ fontSize: 11 }}>+ Cash Sales</div>
+            <strong>{money(report.tenders.cashPaise)}</strong>
+          </div>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+            <div className="muted" style={{ fontSize: 11 }}>+ Pay-Ins</div>
+            <strong>{money(report.cashDrawer?.payInPaise ?? 0)}</strong>
+          </div>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+            <div className="muted" style={{ fontSize: 11 }}>- Pay-Outs</div>
+            <strong style={{ color: '#b91c1c' }}>{money(report.cashDrawer?.payOutPaise ?? 0)}</strong>
+          </div>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+            <div className="muted" style={{ fontSize: 11 }}>- Safe Drops</div>
+            <strong>{money(report.cashDrawer?.safeDropPaise ?? 0)}</strong>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const rupees = Number(drawerRupees);
+            if (!Number.isFinite(rupees) || rupees <= 0 || drawerReason.trim().length < 2) return;
+            cashMovementMutation.mutate({
+              date: selectedDate,
+              type: drawerType,
+              amountPaise: Math.round(rupees * 100),
+              reason: drawerReason.trim()
+            });
+          }}
+          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+        >
+          <select
+            className="input"
+            style={{ width: 150, padding: '6px 8px', fontSize: 13 }}
+            value={drawerType}
+            onChange={(e) => setDrawerType(e.target.value as 'OPENING_FLOAT' | 'PAY_IN' | 'PAY_OUT' | 'SAFE_DROP')}
+          >
+            <option value="OPENING_FLOAT">Opening Float</option>
+            <option value="PAY_OUT">Pay-Out (Expense)</option>
+            <option value="PAY_IN">Pay-In (Cash Added)</option>
+            <option value="SAFE_DROP">Safe Drop</option>
+          </select>
+          <input
+            type="number"
+            min="1"
+            step="0.01"
+            className="input"
+            style={{ width: 110, padding: '6px 8px', fontSize: 13 }}
+            placeholder="Amount ₹"
+            value={drawerRupees}
+            onChange={(e) => setDrawerRupees(e.target.value)}
+            required
+          />
+          <input
+            type="text"
+            className="input"
+            style={{ flex: 1, minWidth: 180, padding: '6px 8px', fontSize: 13 }}
+            placeholder="Reason (e.g. Opening till float, Ice & milk purchase)"
+            value={drawerReason}
+            onChange={(e) => setDrawerReason(e.target.value)}
+            minLength={2}
+            maxLength={200}
+            required
+          />
+          <button type="submit" className="btn secondary small" disabled={cashMovementMutation.isPending}>
+            {cashMovementMutation.isPending ? 'Saving…' : '+ Record Cash Entry'}
+          </button>
+        </form>
+
+        {(report.cashMovements?.length ?? 0) > 0 && (
+          <div style={{ marginTop: 12, display: 'grid', gap: 6, fontSize: 12 }}>
+            {report.cashMovements!.map((m) => (
+              <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--line)' }}>
+                <span>
+                  <strong>{m.type.replace('_', ' ')}</strong> · {m.reason} <span className="muted">({m.recordedByName})</span>
+                </span>
+                <strong>{money(m.amountPaise)}</strong>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Tax Audit & Operational Stats Grid */}
@@ -238,6 +366,46 @@ export default function DayClosePage() {
           </div>
         </section>
       </div>
+
+      {/* Void / Rejected Orders Audit */}
+      {(report.voidedOrders?.length ?? 0) > 0 && (
+        <section style={{ marginTop: 28 }}>
+          <div className="heading-row" style={{ marginBottom: 10 }}>
+            <div>
+              <span className="eyebrow">Loss Prevention</span>
+              <h2>🚫 Void / Rejected Orders Audit ({report.voidedOrders!.length})</h2>
+            </div>
+          </div>
+          <div className="surface table-wrap" style={{ padding: '4px 0' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Order #</th>
+                  <th>Table</th>
+                  <th>Voided By</th>
+                  <th>Reason</th>
+                  <th>Time</th>
+                  <th style={{ textAlign: 'right' }}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.voidedOrders!.map((v) => (
+                  <tr key={v.id}>
+                    <td><strong>{v.orderNumber}</strong></td>
+                    <td>{formatTableLabel(v.tableLabel)}</td>
+                    <td>{v.rejectedByName}</td>
+                    <td className="muted">{v.rejectionReason}</td>
+                    <td className="muted" style={{ fontSize: 12 }}>
+                      {new Date(v.rejectedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </td>
+                    <td style={{ textAlign: 'right', color: '#b91c1c', fontWeight: 600 }}>{money(v.totalPaise)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Transaction Register Table */}
       <div className="heading-row" style={{ marginTop: 32, marginBottom: 12 }}>

@@ -30,17 +30,20 @@ export function resolveMenuItemLinePricing(
   menuItem: {
     name: string;
     pricePaise: number;
+    roomServicePricePaise?: number | null;
     variants?: { name: string; pricePaise: number }[] | null;
     addons?: { name: string; pricePaise: number }[] | null;
   },
   selectedVariant?: { name: string; pricePaise?: number } | null,
-  selectedAddons?: { name: string; pricePaise?: number }[]
+  selectedAddons?: { name: string; pricePaise?: number }[],
+  isRoomService = false
 ): {
   unitPricePaise: number;
   validatedVariant: { name: string; pricePaise: number } | null;
   validatedAddons: { name: string; pricePaise: number }[];
 } {
-  let basePrice = menuItem.pricePaise;
+  const hasRoomRate = isRoomService && menuItem.roomServicePricePaise !== null && menuItem.roomServicePricePaise !== undefined;
+  let basePrice = hasRoomRate ? menuItem.roomServicePricePaise! : menuItem.pricePaise;
   let validatedVariant: { name: string; pricePaise: number } | null = null;
 
   if (selectedVariant && selectedVariant.name) {
@@ -48,8 +51,10 @@ export function resolveMenuItemLinePricing(
     if (!match) {
       throw new AppError(400, 'INVALID_VARIANT', `Variant "${selectedVariant.name}" is not valid for ${menuItem.name}.`);
     }
-    basePrice = match.pricePaise;
-    validatedVariant = { name: match.name, pricePaise: match.pricePaise };
+    const delta = hasRoomRate ? (menuItem.roomServicePricePaise! - menuItem.pricePaise) : 0;
+    const effectiveVariantPrice = Math.max(0, match.pricePaise + delta);
+    basePrice = effectiveVariantPrice;
+    validatedVariant = { name: match.name, pricePaise: effectiveVariantPrice };
   }
 
   const validatedAddons: { name: string; pricePaise: number }[] = [];

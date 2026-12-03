@@ -128,6 +128,8 @@ export interface MenuItem {
   name: string;
   description: string;
   pricePaise: number;
+  roomServicePricePaise?: number | null;
+  dineInPricePaise?: number;
   variants?: MenuItemVariant[];
   addons?: MenuItemAddon[];
   imageUrl: string;
@@ -172,6 +174,8 @@ export interface TableRecord {
   _id: string;
   id?: string;
   label: string;
+  tableType?: 'DINE_IN' | 'ROOM';
+  roomNumber?: string;
   capacity?: number | null;
   active: boolean;
   pin?: string | null;
@@ -190,6 +194,8 @@ export type TableLiveState = 'VACANT' | 'NEEDS_CLEARING' | 'SEATED' | 'PREPARING
 export interface LiveTableInfo {
   id: string;
   label: string;
+  tableType?: 'DINE_IN' | 'ROOM';
+  roomNumber?: string;
   capacity?: number | null;
   activeGuestsCount?: number;
   active: boolean;
@@ -249,7 +255,9 @@ export interface OrderRecord {
   subtotalPaise: number;
   totalPaise: number;
   paymentStatus?: 'UNPAID' | 'PAID';
-  paymentMethod?: 'CASH' | 'UPI' | 'CARD' | 'OTHER' | null;
+  paymentMethod?: 'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER' | null;
+  orderType?: 'DINE_IN' | 'ROOM_SERVICE';
+  roomNumber?: string;
   discountPaise?: number;
   discountReason?: string;
   finalPaidPaise?: number;
@@ -281,9 +289,35 @@ export interface DayCloseReport {
     cashPaise: number;
     upiPaise: number;
     cardPaise: number;
+    roomChargePaise?: number;
     otherPaise: number;
     unpaidPaise: number;
   };
+  cashDrawer?: {
+    openingFloatPaise: number;
+    payInPaise: number;
+    payOutPaise: number;
+    safeDropPaise: number;
+    expectedDrawerCashPaise: number;
+  };
+  cashMovements?: {
+    id: string;
+    type: 'OPENING_FLOAT' | 'PAY_IN' | 'PAY_OUT' | 'SAFE_DROP';
+    amountPaise: number;
+    reason: string;
+    recordedByName: string;
+    createdAt: string;
+  }[];
+  voidedOrders?: {
+    id: string;
+    orderNumber: string;
+    tableLabel: string;
+    totalPaise: number;
+    rejectionReason: string;
+    rejectedByName: string;
+    rejectedAt: string;
+    createdAt: string;
+  }[];
   orderCounts: {
     totalOrders: number;
     paidOrders: number;
@@ -300,7 +334,8 @@ export interface DayCloseReport {
     discountPaise: number;
     finalPaidPaise: number;
     paymentStatus: string;
-    paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'OTHER' | null;
+    paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER' | null;
+    roomNumber?: string;
     settledAt: string | null;
     createdAt: string;
   }[];

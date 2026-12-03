@@ -135,7 +135,14 @@ describe('restaurant-to-kitchen ordering workflow', () => {
 
     const categoryA = (await ownerA.post('/api/categories').send({ name: 'Small plates' }).expect(201)).body.category as { _id: string };
     const categoryB = (await ownerB.post('/api/categories').send({ name: 'Pasta' }).expect(201)).body.category as { _id: string };
-    const itemA = (await ownerA.post('/api/menu').send({ categoryId: categoryA._id, name: 'Paneer bowl', pricePaise: 1450 }).expect(201)).body.item as { _id: string; name: string };
+    const itemA = (await ownerA.post('/api/menu').send({
+      categoryId: categoryA._id, name: 'Paneer bowl', pricePaise: 1450,
+      servingLabel: '1 bowl',
+      nutrition: { caloriesKcal: 365, proteinG: 18.5, carbsG: 43, fatG: 12.5, fiberG: 7 }
+    }).expect(201)).body.item as { _id: string; name: string };
+    await ownerA.patch(`/api/menu/${itemA._id}`).send({ nutrition: { caloriesKcal: 378, proteinG: 19.2, carbsG: 44.5, fatG: 13, fiberG: 7.5 } }).expect(200);
+    await ownerA.patch(`/api/menu/${itemA._id}`).send({ nutrition: { caloriesKcal: -1 } }).expect(400);
+    await ownerA.patch('/api/restaurant/settings').send({ showNutritionOnMenu: true }).expect(200);
     const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk9sAAAAASUVORK5CYII=', 'base64');
     const uploaded = await ownerA.post(`/api/menu/${itemA._id}/image`).attach('image', imageBytes, { filename: 'one-pixel.png', contentType: 'image/png' }).expect(200);
     expect(uploaded.body.item.imageUrl).toMatch(/^(\/uploads\/[a-f\d-]+\.png|https:\/\/res\.cloudinary\.com\/.*)$/i);
@@ -169,10 +176,17 @@ describe('restaurant-to-kitchen ordering workflow', () => {
     const customerReady = waitForSocketEvent(customerSocket, 'connection:ready');
     customerSocket.connect();
     await customerReady;
-    await customer.get('/api/customer/session').query({ token: tokenA }).expect(200);
+    const customerSession = await customer.get('/api/customer/session').query({ token: tokenA }).expect(200);
+    expect(customerSession.body.restaurant.showNutritionOnMenu).toBe(true);
     await customer.get('/api/customer/session').query({ token: tokenB }).expect(403);
     const menu = await customer.get('/api/customer/menu').query({ token: tokenA }).expect(200);
     expect(menu.body.items.map((entry: { _id: string }) => entry._id)).toEqual([itemA._id]);
+    expect(menu.body.items[0]?.nutrition).toEqual({ caloriesKcal: 378, proteinG: 19.2, carbsG: 44.5, fatG: 13, fiberG: 7.5 });
+    await ownerA.patch('/api/restaurant/settings').send({ showNutritionOnMenu: false }).expect(200);
+    const hiddenNutritionSession = await customer.get('/api/customer/session').query({ token: tokenA }).expect(200);
+    expect(hiddenNutritionSession.body.restaurant.showNutritionOnMenu).toBe(false);
+    const hiddenNutritionMenu = await customer.get('/api/customer/menu').query({ token: tokenA }).expect(200);
+    expect(hiddenNutritionMenu.body.items[0]?.nutrition.caloriesKcal).toBe(378);
 
     const baseOrder = { token: tokenA, idempotencyKey: 'order-key-00000001', items: [{ menuItemId: itemA._id, quantity: 2, notes: 'Less spicy', expectedUnitPricePaise: 1450 }], notes: 'Birthday lunch' };
     await customer.post('/api/customer/orders').send({ ...baseOrder, items: [{ menuItemId: itemB._id, quantity: 1, notes: '', expectedUnitPricePaise: 1200 }] }).expect(409);

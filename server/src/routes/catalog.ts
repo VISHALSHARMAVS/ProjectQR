@@ -77,6 +77,7 @@ const menuFields = {
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(500).default(''),
   pricePaise: z.number().int().min(0).max(100000000),
+  roomServicePricePaise: z.number().int().min(0).max(100000000).nullable().default(null),
   variants: z.array(variantOptionInput).default([]),
   addons: z.array(addonOptionInput).default([]),
   ean: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]*$/, 'Dish Identification Number can only contain letters, numbers, and hyphens.').max(32).default(''),

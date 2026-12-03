@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { requireAnyPermission, requireRoles, requireStaff } from '../middleware/auth.js';
+import { CashMovement, cashMovementTypes } from '../models/CashMovement.js';
 import { CustomerSession } from '../models/CustomerSession.js';
 import { DiningTable } from '../models/DiningTable.js';
 import { MenuItem } from '../models/MenuItem.js';
@@ -133,9 +134,21 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
     cashPaise: 0,
     upiPaise: 0,
     cardPaise: 0,
+    roomChargePaise: 0,
     otherPaise: 0,
     unpaidPaise: 0
   };
+
+  const voidedOrders: Array<{
+    id: string;
+    orderNumber: string;
+    tableLabel: string;
+    totalPaise: number;
+    rejectionReason: string;
+    rejectedByName: string;
+    rejectedAt: string;
+    createdAt: string;
+  }> = [];
 
   const settledOrdersList: Array<{
     id: string;
@@ -146,6 +159,7 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
     finalPaidPaise: number;
     paymentStatus: string;
     paymentMethod: string | null;
+    roomNumber?: string;
     settledAt: string | null;
     createdAt: string;
   }> = [];
@@ -153,6 +167,16 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
   for (const o of orders) {
     if (o.status === 'REJECTED') {
       rejectedOrders += 1;
+      voidedOrders.push({
+        id: String(o._id),
+        orderNumber: o.orderNumber,
+        tableLabel: tableLabels.get(String(o.tableId)) ?? 'Table',
+        totalPaise: o.totalPaise,
+        rejectionReason: o.rejectionReason || 'No reason recorded',
+        rejectedByName: o.rejectedByName || 'Staff',
+        rejectedAt: (o.rejectedAt ?? o.updatedAt).toISOString(),
+        createdAt: o.createdAt.toISOString()
+      });
       continue;
     }
 
@@ -171,6 +195,7 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
       if (method === 'CASH') tenders.cashPaise += paid;
       else if (method === 'UPI') tenders.upiPaise += paid;
       else if (method === 'CARD') tenders.cardPaise += paid;
+      else if (method === 'ROOM_CHARGE') tenders.roomChargePaise += paid;
       else tenders.otherPaise += paid;
 
       settledOrdersList.push({
@@ -182,6 +207,7 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
         finalPaidPaise: paid,
         paymentStatus: 'PAID',
         paymentMethod: o.paymentMethod ?? 'OTHER',
+        ...(o.roomNumber ? { roomNumber: o.roomNumber } : {}),
         settledAt: o.settledAt ? o.settledAt.toISOString() : o.updatedAt.toISOString(),
         createdAt: o.createdAt.toISOString()
       });
@@ -212,8 +238,22 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
   const sgstPaise = totalGstPaise - cgstPaise;
   const averageOrderValuePaise = paidOrders > 0 ? Math.round(netSalesPaise / paidOrders) : 0;
 
+  const reportDate = startOfDay.toISOString().slice(0, 10);
+  const movements = await CashMovement.find({ restaurantId, date: reportDate }).sort({ createdAt: 1 }).lean();
+  let openingFloatPaise = 0;
+  let payInPaise = 0;
+  let payOutPaise = 0;
+  let safeDropPaise = 0;
+  for (const mv of movements) {
+    if (mv.type === 'OPENING_FLOAT') openingFloatPaise += mv.amountPaise;
+    else if (mv.type === 'PAY_IN') payInPaise += mv.amountPaise;
+    else if (mv.type === 'PAY_OUT') payOutPaise += mv.amountPaise;
+    else if (mv.type === 'SAFE_DROP') safeDropPaise += mv.amountPaise;
+  }
+  const expectedDrawerCashPaise = openingFloatPaise + tenders.cashPaise + payInPaise - payOutPaise - safeDropPaise;
+
   return {
-    date: startOfDay.toISOString().slice(0, 10),
+    date: reportDate,
     restaurantName: restaurant.name,
     gstin: restaurant.gstin || '',
     gstPercentage,
@@ -224,6 +264,22 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
     cgstPaise,
     sgstPaise,
     tenders,
+    cashDrawer: {
+      openingFloatPaise,
+      payInPaise,
+      payOutPaise,
+      safeDropPaise,
+      expectedDrawerCashPaise
+    },
+    cashMovements: movements.map((m) => ({
+      id: String(m._id),
+      type: m.type,
+      amountPaise: m.amountPaise,
+      reason: m.reason,
+      recordedByName: m.recordedByName,
+      createdAt: m.createdAt.toISOString()
+    })),
+    voidedOrders,
     orderCounts: {
       totalOrders: paidOrders + unpaidOrders,
       paidOrders,
@@ -235,6 +291,41 @@ async function computeDayCloseReport(restaurantId: Types.ObjectId, dateParam: st
     settledOrders: settledOrdersList
   };
 }
+
+const cashMovementSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  type: z.enum(cashMovementTypes),
+  amountPaise: z.number().int().min(1).max(100000000),
+  reason: z.string().trim().min(2).max(200)
+});
+
+restaurantRouter.post('/day-close/cash-movements', requireAnyPermission('canCloseRegister', 'canViewFinancials'), async (req, res) => {
+  const parsed = cashMovementSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Enter a valid cash drawer entry.');
+
+  const date = parsed.data.date || new Date().toISOString().slice(0, 10);
+  const movement = await CashMovement.create({
+    restaurantId: req.staff!.restaurantId,
+    date,
+    type: parsed.data.type,
+    amountPaise: parsed.data.amountPaise,
+    reason: parsed.data.reason,
+    recordedByUserId: req.staff!.id,
+    recordedByName: req.staff!.name
+  });
+
+  res.status(201).json({
+    movement: {
+      id: String(movement._id),
+      date: movement.date,
+      type: movement.type,
+      amountPaise: movement.amountPaise,
+      reason: movement.reason,
+      recordedByName: movement.recordedByName,
+      createdAt: movement.createdAt.toISOString()
+    }
+  });
+});
 
 restaurantRouter.get('/day-close', requireAnyPermission('canCloseRegister', 'canViewFinancials'), async (req, res) => {
   const dateParam = typeof req.query.date === 'string' ? req.query.date : '';
@@ -554,16 +645,31 @@ tablesRouter.get('/', async (req, res) => {
   res.json({ tables });
 });
 tablesRouter.post('/', requireRoles('owner', 'manager', 'staff'), async (req, res) => {
-  const parsed = z.object({ label: labelSchema, capacity: tableCapacitySchema }).strict().safeParse(req.body);
+  const parsed = z.object({
+    label: labelSchema,
+    capacity: tableCapacitySchema,
+    tableType: z.enum(['DINE_IN', 'ROOM']).optional().default('DINE_IN'),
+    roomNumber: z.string().trim().max(20).optional().default('')
+  }).strict().safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Enter a table label.');
   const table = await DiningTable.create({
     restaurantId: req.staff!.restaurantId,
     label: parsed.data.label,
+    tableType: parsed.data.tableType,
+    roomNumber: parsed.data.roomNumber,
     capacity: parsed.data.capacity ?? null,
     qrToken: randomBytes(24).toString('base64url')
   });
   res.status(201).json({
-    table: { id: table.id, label: table.label, capacity: table.capacity ?? null, active: table.active, createdAt: table.createdAt }
+    table: {
+      id: table.id,
+      label: table.label,
+      tableType: table.tableType ?? 'DINE_IN',
+      roomNumber: table.roomNumber ?? '',
+      capacity: table.capacity ?? null,
+      active: table.active,
+      createdAt: table.createdAt
+    }
   });
 });
 tablesRouter.patch('/:id', requireRoles('owner', 'manager', 'staff'), async (req, res) => {
@@ -571,7 +677,9 @@ tablesRouter.patch('/:id', requireRoles('owner', 'manager', 'staff'), async (req
   const parsed = z.object({
     label: labelSchema.optional(),
     active: z.boolean().optional(),
-    capacity: tableCapacitySchema
+    capacity: tableCapacitySchema,
+    tableType: z.enum(['DINE_IN', 'ROOM']).optional(),
+    roomNumber: z.string().trim().max(20).optional()
   }).strict().safeParse(req.body);
   if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) throw new AppError(400, 'INVALID_INPUT', 'Provide a valid table label, capacity, or active state.');
   const table = await DiningTable.findOneAndUpdate(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }), parsed.data, { returnDocument: 'after', runValidators: true }).select('-qrToken');

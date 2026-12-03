@@ -40,6 +40,7 @@ const menuItemSchema = new Schema({
     default: () => ({})
   },
   pricePaise: { type: Number, required: true, min: 0, max: 100000000, validate: Number.isSafeInteger },
+  roomServicePricePaise: { type: Number, min: 0, max: 100000000, default: null },
   variants: { type: [variantOptionSchema], default: [] },
   addons: { type: [addonOptionSchema], default: [] },
   imageUrl: { type: String, trim: true, maxlength: 2048, default: '' },
@@ -90,6 +91,7 @@ export interface MenuItemDoc {
   description: string;
   translations?: MenuItemTranslations;
   pricePaise: number;
+  roomServicePricePaise?: number | null;
   variants: MenuItemVariant[];
   addons: MenuItemAddon[];
   imageUrl: string;

@@ -113,7 +113,7 @@ customerOrders.post('/', async (req, res) => {
   const ids = parsed.data.items.map((item) => item.menuItemId);
   const [duplicate, table, restaurant, menuItems, activeKitchenOrders] = await Promise.all([
     Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }),
-    DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })).select('_id label needsClearing active').lean(),
+    DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })).select('_id label tableType roomNumber needsClearing active').lean(),
     Restaurant.findOne({ _id: restaurantId, active: true }).select('_id active').lean(),
     MenuItem.find(tenantFilter(restaurantId, { _id: { $in: ids }, available: true })).lean(),
     Order.countDocuments({ restaurantId, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } })
@@ -128,12 +128,14 @@ customerOrders.post('/', async (req, res) => {
   const unavailable = parsed.data.items.filter((item) => !itemMap.has(item.menuItemId));
   if (unavailable.length) throw new AppError(409, 'ITEM_UNAVAILABLE', 'One or more items are no longer available. Review your cart and try again.');
 
+  const isRoomService = table.tableType === 'ROOM';
   const snapshotItems = parsed.data.items.map((requested) => {
     const menuItem = itemMap.get(requested.menuItemId)!;
     const { unitPricePaise, validatedVariant, validatedAddons } = resolveMenuItemLinePricing(
       menuItem,
       requested.selectedVariant,
-      requested.selectedAddons
+      requested.selectedAddons,
+      isRoomService
     );
 
     return {
@@ -361,12 +363,14 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
   const missing = parsed.data.items.filter((item) => !itemMap.has(item.menuItemId));
   if (missing.length) throw new AppError(400, 'ITEM_NOT_FOUND', 'One or more items do not belong to this restaurant.');
 
+  const isRoomService = table.tableType === 'ROOM';
   const snapshotItems = parsed.data.items.map((requested) => {
     const menuItem = itemMap.get(requested.menuItemId)!;
     const { unitPricePaise, validatedVariant, validatedAddons } = resolveMenuItemLinePricing(
       menuItem,
       requested.selectedVariant,
-      requested.selectedAddons
+      requested.selectedAddons,
+      isRoomService
     );
 
     return {
@@ -445,7 +449,20 @@ restaurantOrders.patch('/:id/status', async (req, res) => {
   const now = new Date();
   const updated = await Order.findOneAndUpdate(
     tenantFilter(req.staff!.restaurantId, { _id: current._id, status: current.status }),
-    { $set: { status, ...(status === 'REJECTED' ? { rejectionReason: parsed.data.rejectionReason } : {}) }, $push: { statusHistory: { status, at: now, note: status === 'REJECTED' ? parsed.data.rejectionReason : '' } } },
+    {
+      $set: {
+        status,
+        ...(status === 'REJECTED'
+          ? {
+            rejectionReason: parsed.data.rejectionReason,
+            rejectedByUserId: req.staff!.id,
+            rejectedByName: req.staff!.name,
+            rejectedAt: now
+          }
+          : {})
+      },
+      $push: { statusHistory: { status, at: now, note: status === 'REJECTED' ? parsed.data.rejectionReason : '' } }
+    },
     { returnDocument: 'after' }
   ) as unknown as OrderDoc | null;
   if (!updated) throw new AppError(409, 'ORDER_CHANGED', 'This order changed. Refresh the order and try again.');
@@ -495,7 +512,8 @@ restaurantOrders.patch('/:id/eta', async (req, res) => {
 });
 
 const settleSchema = z.object({
-  paymentMethod: z.enum(['CASH', 'UPI', 'CARD', 'OTHER']),
+  paymentMethod: z.enum(['CASH', 'UPI', 'CARD', 'ROOM_CHARGE', 'OTHER']),
+  roomNumber: z.string().trim().max(20).optional().default(''),
   discountPaise: z.number().int().min(0).default(0),
   discountReason: z.string().trim().max(100).default('')
 });
@@ -503,7 +521,8 @@ const settleSchema = z.object({
 export async function settleOrderRecord(params: {
   orderId: string | import('mongoose').Types.ObjectId;
   restaurantId: string | import('mongoose').Types.ObjectId;
-  paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'OTHER';
+  paymentMethod: 'CASH' | 'UPI' | 'CARD' | 'ROOM_CHARGE' | 'OTHER';
+  roomNumber?: string;
   settledBy?: import('mongoose').Types.ObjectId | null;
   autoConfirmed?: boolean;
   transactionReference?: string;
@@ -532,6 +551,7 @@ export async function settleOrderRecord(params: {
       $set: {
         paymentStatus: 'PAID',
         paymentMethod: params.paymentMethod,
+        ...(params.roomNumber ? { roomNumber: params.roomNumber } : {}),
         discountPaise,
         discountReason: params.discountReason ?? '',
         finalPaidPaise,
@@ -604,6 +624,7 @@ restaurantOrders.patch('/:id/settle', requirePermission('canSettleBills'), async
     orderId: req.params.id as string,
     restaurantId: req.staff!.restaurantId,
     paymentMethod: parsed.data.paymentMethod,
+    roomNumber: parsed.data.roomNumber,
     discountPaise: parsed.data.discountPaise,
     discountReason: parsed.data.discountReason,
     settledBy: req.staff!.id,
