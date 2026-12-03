@@ -3,6 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { Category } from '../models/Category.js';
 import { MenuItem } from '../models/MenuItem.js';
+import { Order } from '../models/Order.js';
 import { requirePermission, requireRoles, requireStaff } from '../middleware/auth.js';
 import { getOrderSocket } from './orders.js';
 import { saveMenuImage } from '../services/imageStorage.js';
@@ -25,10 +26,237 @@ export const categoryRouter = Router();
 const categoryInput = z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().max(300).default(''), displayOrder: z.number().int().min(0).max(10000).default(0), active: z.boolean().default(true), translations: translationsSchema });
 const categoryPatch = categoryInput.partial();
 
+const CATEGORY_MODIFIERS = new Set(['chinese', 'indian', 'south', 'north', 'tandoor', 'continental', 'italian', 'thai', 'hot', 'cold', 'soft', 'veg', 'non']);
+const CATEGORY_SYNONYMS: Record<string, string> = {
+  nashta: 'breakfast',
+  appetizers: 'starters',
+  starter: 'starters',
+  drinks: 'beverages',
+  beverage: 'beverages',
+  sweets: 'desserts',
+  dessert: 'desserts',
+  deserts: 'desserts',
+  bread: 'breads',
+  roti: 'breads',
+  rotis: 'breads',
+  parathas: 'breads',
+  paratha: 'breads'
+};
+
+function categoryTokens(name: string): { core: Set<string>; modifiers: Set<string>; clean: string } {
+  const words = name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const core = new Set<string>();
+  const modifiers = new Set<string>();
+  for (const w of words) {
+    if (CATEGORY_MODIFIERS.has(w)) {
+      modifiers.add(w);
+    } else {
+      core.add(CATEGORY_SYNONYMS[w] ?? w);
+    }
+  }
+  return { core, modifiers, clean: words.join(' ') };
+}
+
+function areCategoriesSimilar(nameA: string, nameB: string): boolean {
+  const a = categoryTokens(nameA);
+  const b = categoryTokens(nameB);
+  if (!a.clean || !b.clean) return false;
+  if (a.clean === b.clean) return true;
+  if (a.modifiers.size !== b.modifiers.size) return false;
+  for (const m of a.modifiers) {
+    if (!b.modifiers.has(m)) return false;
+  }
+  if (a.core.size === 0 || b.core.size === 0) return false;
+  let shared = 0;
+  for (const t of a.core) {
+    if (b.core.has(t)) shared += 1;
+  }
+  return shared > 0 && shared === Math.min(a.core.size, b.core.size);
+}
+
 categoryRouter.use(requireStaff, requireRoles('owner', 'manager', 'staff', 'cashier', 'waiter'));
 categoryRouter.get('/', async (req, res) => {
-  const categories = await Category.find(tenantFilter(req.staff!.restaurantId)).sort({ displayOrder: 1, name: 1 }).lean();
-  res.json({ categories });
+  const restaurantId = req.staff!.restaurantId;
+  const [categories, menuItems, recentOrders] = await Promise.all([
+    Category.find(tenantFilter(restaurantId)).sort({ displayOrder: 1, name: 1 }).lean(),
+    MenuItem.find(tenantFilter(restaurantId)).select('_id categoryId').lean(),
+    Order.find({ restaurantId, status: { $ne: 'REJECTED' } })
+      .sort({ createdAt: -1 })
+      .limit(1000)
+      .select('items.menuItemId items.quantity items.subtotalPaise')
+      .lean()
+  ]);
+
+  const itemToCategory = new Map<string, string>();
+  const dishCounts = new Map<string, number>();
+  for (const item of menuItems) {
+    const catId = String(item.categoryId);
+    itemToCategory.set(String(item._id), catId);
+    dishCounts.set(catId, (dishCounts.get(catId) ?? 0) + 1);
+  }
+
+  const orderStats = new Map<string, { orderCount: number; revenuePaise: number }>();
+  for (const order of recentOrders) {
+    for (const line of order.items ?? []) {
+      const catId = itemToCategory.get(String(line.menuItemId));
+      if (!catId) continue;
+      const cur = orderStats.get(catId) ?? { orderCount: 0, revenuePaise: 0 };
+      cur.orderCount += line.quantity ?? 1;
+      cur.revenuePaise += line.subtotalPaise ?? 0;
+      orderStats.set(catId, cur);
+    }
+  }
+
+  const byCategoryId: Record<string, { dishCount: number; orderCount: number; revenuePaise: number }> = {};
+  for (const cat of categories) {
+    const id = String(cat._id);
+    const stats = orderStats.get(id);
+    byCategoryId[id] = {
+      dishCount: dishCounts.get(id) ?? 0,
+      orderCount: stats?.orderCount ?? 0,
+      revenuePaise: stats?.revenuePaise ?? 0
+    };
+  }
+
+  const duplicateSuggestions: Array<{
+    sourceId: string;
+    sourceName: string;
+    sourceDishCount: number;
+    targetId: string;
+    targetName: string;
+    targetDishCount: number;
+  }> = [];
+
+  for (let i = 0; i < categories.length; i += 1) {
+    for (let j = i + 1; j < categories.length; j += 1) {
+      const a = categories[i]!;
+      const b = categories[j]!;
+      if (!areCategoriesSimilar(a.name, b.name)) continue;
+      const countA = dishCounts.get(String(a._id)) ?? 0;
+      const countB = dishCounts.get(String(b._id)) ?? 0;
+      const [source, sourceCount, target, targetCount] = countA <= countB
+        ? [a, countA, b, countB]
+        : [b, countB, a, countA];
+      duplicateSuggestions.push({
+        sourceId: String(source._id),
+        sourceName: source.name,
+        sourceDishCount: sourceCount,
+        targetId: String(target._id),
+        targetName: target.name,
+        targetDishCount: targetCount
+      });
+    }
+  }
+
+  res.json({ categories, insights: { byCategoryId }, duplicateSuggestions });
+});
+
+categoryRouter.post('/auto-optimize', requirePermission('canEditMenu'), async (req, res) => {
+  const restaurantId = req.staff!.restaurantId;
+  const [categories, menuItems, recentOrders] = await Promise.all([
+    Category.find(tenantFilter(restaurantId)).sort({ displayOrder: 1, name: 1 }).lean(),
+    MenuItem.find(tenantFilter(restaurantId)).select('_id categoryId').lean(),
+    Order.find({ restaurantId, status: { $ne: 'REJECTED' } })
+      .sort({ createdAt: -1 })
+      .limit(1000)
+      .select('items.menuItemId items.quantity')
+      .lean()
+  ]);
+
+  const itemToCategory = new Map<string, string>();
+  const dishCounts = new Map<string, number>();
+  for (const item of menuItems) {
+    const catId = String(item.categoryId);
+    itemToCategory.set(String(item._id), catId);
+    dishCounts.set(catId, (dishCounts.get(catId) ?? 0) + 1);
+  }
+
+  const orderCounts = new Map<string, number>();
+  for (const order of recentOrders) {
+    for (const line of order.items ?? []) {
+      const catId = itemToCategory.get(String(line.menuItemId));
+      if (!catId) continue;
+      orderCounts.set(catId, (orderCounts.get(catId) ?? 0) + (line.quantity ?? 1));
+    }
+  }
+
+  const sorted = [...categories].sort((a, b) => {
+    const aId = String(a._id);
+    const bId = String(b._id);
+    const aDishes = dishCounts.get(aId) ?? 0;
+    const bDishes = dishCounts.get(bId) ?? 0;
+    const aHasDishes = a.active && aDishes > 0 ? 1 : 0;
+    const bHasDishes = b.active && bDishes > 0 ? 1 : 0;
+    if (aHasDishes !== bHasDishes) return bHasDishes - aHasDishes;
+
+    const aOrders = orderCounts.get(aId) ?? 0;
+    const bOrders = orderCounts.get(bId) ?? 0;
+    if (aOrders !== bOrders) return bOrders - aOrders;
+    if (aDishes !== bDishes) return bDishes - aDishes;
+    return (a.displayOrder ?? 0) - (b.displayOrder ?? 0);
+  });
+
+  if (sorted.length > 0) {
+    await Category.bulkWrite(
+      sorted.map((cat, index) => ({
+        updateOne: {
+          filter: tenantFilter(restaurantId, { _id: cat._id }),
+          update: { $set: { displayOrder: index } }
+        }
+      }))
+    );
+  }
+
+  res.json({ optimizedCount: sorted.length });
+});
+
+categoryRouter.post('/cleanup-empty', requirePermission('canEditMenu'), async (req, res) => {
+  const restaurantId = req.staff!.restaurantId;
+  const [categories, menuItems] = await Promise.all([
+    Category.find(tenantFilter(restaurantId)).select('_id').lean(),
+    MenuItem.find(tenantFilter(restaurantId)).select('categoryId').lean()
+  ]);
+  const nonEmptyIds = new Set(menuItems.map((item) => String(item.categoryId)));
+  const emptyIds = categories.filter((c) => !nonEmptyIds.has(String(c._id))).map((c) => c._id);
+  if (emptyIds.length === 0) {
+    return res.json({ deletedCount: 0 });
+  }
+  const result = await Category.deleteMany(tenantFilter(restaurantId, { _id: { $in: emptyIds } }));
+  res.json({ deletedCount: result.deletedCount ?? emptyIds.length });
+});
+
+categoryRouter.post('/:sourceId/merge', requirePermission('canEditMenu'), async (req, res) => {
+  if (!objectIdSchema.safeParse(req.params.sourceId).success) {
+    throw new AppError(400, 'INVALID_ID', 'Invalid source category identifier.');
+  }
+  const parsed = z.object({ targetId: objectIdSchema }).safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', 'Select a valid target category.');
+  if (parsed.data.targetId === req.params.sourceId) {
+    throw new AppError(400, 'INVALID_INPUT', 'Choose a different target category to merge into.');
+  }
+
+  const restaurantId = req.staff!.restaurantId;
+  const [source, target] = await Promise.all([
+    Category.findOne(tenantFilter(restaurantId, { _id: req.params.sourceId })),
+    Category.findOne(tenantFilter(restaurantId, { _id: parsed.data.targetId }))
+  ]);
+  if (!source || !target) throw new AppError(404, 'NOT_FOUND', 'Category not found.');
+
+  const moved = await MenuItem.updateMany(
+    tenantFilter(restaurantId, { categoryId: source._id }),
+    { $set: { categoryId: target._id } }
+  );
+  await Category.deleteOne(tenantFilter(restaurantId, { _id: source._id }));
+
+  res.json({
+    movedItemsCount: moved.modifiedCount ?? 0,
+    targetId: String(target._id),
+    deletedSourceId: String(source._id)
+  });
 });
 categoryRouter.post('/', requirePermission('canEditMenu'), async (req, res) => {
   const parsed = categoryInput.safeParse(req.body);
