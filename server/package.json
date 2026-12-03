@@ -13,6 +13,7 @@
     "test": "vitest run",
     "seed": "tsx src/seed.ts",
     "seed:master": "tsx src/seedMasterCatalog.ts",
+    "seed:learning": "tsx src/seedLearningData.ts",
     "admin:init": "tsx src/adminInit.ts",
     "admin:local": "tsx src/adminServer.ts",
     "loadtest": "tsx src/loadtest.ts"

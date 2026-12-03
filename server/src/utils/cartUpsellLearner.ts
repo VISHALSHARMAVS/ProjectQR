@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 import { DishPairing } from '../models/DishPairing.js';
+import { MasterMenuItem } from '../models/MasterMenuItem.js';
 import { MenuItem } from '../models/MenuItem.js';
 
 /**
@@ -62,7 +63,7 @@ export async function getSmartCartUpsells(params: {
       available: true,
       dailyStock: { $ne: 0 }
     })
-      .select('_id categoryId name pricePaise dietary imageUrl isBestseller isChefSpecial variants addons')
+      .select('_id categoryId masterItemId ean name pricePaise dietary imageUrl isBestseller isChefSpecial variants addons')
       .lean(),
     DishPairing.find({
       restaurantId: params.restaurantId,
@@ -105,12 +106,39 @@ export async function getSmartCartUpsells(params: {
     return true;
   });
 
+  // Cold-start fallback: when a new restaurant has few/no local pairings yet,
+  // use global Master Menu popularity for dishes linked via masterItemId or ean.
+  const masterPopularity = new Map<string, number>();
+  if (pairings.length < 5) {
+    const masterIds = candidates.map((c) => c.masterItemId).filter(Boolean);
+    const eans = candidates.map((c) => (c.ean || '').toUpperCase()).filter(Boolean);
+    if (masterIds.length > 0 || eans.length > 0) {
+      const masterDocs = await MasterMenuItem.find({
+        active: true,
+        $or: [
+          ...(masterIds.length > 0 ? [{ _id: { $in: masterIds } }] : []),
+          ...(eans.length > 0 ? [{ ean: { $in: eans } }] : [])
+        ]
+      })
+        .select('_id ean popularityScore orderCount')
+        .lean();
+      for (const m of masterDocs) {
+        const pop = Math.min(20, Math.round(((m.popularityScore ?? 0) + (m.orderCount ?? 0)) / 5));
+        masterPopularity.set(String(m._id), pop);
+        if (m.ean) masterPopularity.set(m.ean.toUpperCase(), pop);
+      }
+    }
+  }
+
   const scored: SmartUpsellItem[] = candidates.map((item) => {
     const id = String(item._id);
     const coCount = pairScore.get(id) ?? 0;
     const crossCategoryBonus = !cartCategories.has(String(item.categoryId)) ? 2 : 0;
     const badgeBonus = (item.isBestseller ? 3 : 0) + (item.isChefSpecial ? 2 : 0);
-    const score = coCount * 10 + crossCategoryBonus + badgeBonus;
+    const coldStartBonus = (item.masterItemId ? masterPopularity.get(String(item.masterItemId)) : undefined)
+      ?? (item.ean ? masterPopularity.get(item.ean.toUpperCase()) : undefined)
+      ?? 0;
+    const score = coCount * 10 + crossCategoryBonus + badgeBonus + coldStartBonus;
 
     return {
       id,
@@ -118,7 +146,7 @@ export async function getSmartCartUpsells(params: {
       pricePaise: item.pricePaise,
       dietary: (item.dietary ?? 'VEG') as 'VEG' | 'NON_VEG' | 'EGG',
       imageUrl: item.imageUrl ?? '',
-      reason: coCount > 0 ? 'Frequently ordered together' : item.isBestseller ? 'Guest favorite' : 'Pairs well with your meal',
+      reason: coCount > 0 ? 'Frequently ordered together' : (item.isBestseller || coldStartBonus >= 4) ? 'Guest favorite' : 'Pairs well with your meal',
       score
     };
   });

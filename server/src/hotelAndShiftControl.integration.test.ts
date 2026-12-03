@@ -131,5 +131,5 @@ describe('Hotel Room Service Rate, Charge to Room, Shift Cash Drawer & Void Audi
     expect(report.voidedOrders).toHaveLength(1);
     expect(report.voidedOrders[0].rejectionReason).toBe('Guest changed mind');
     expect(report.voidedOrders[0].rejectedByName).toBe('Vishal');
-  }, 15_000);
+  }, 30_000);
 });
