@@ -11,5 +11,5 @@
     if (meta) {
       meta.setAttribute('content', theme === 'dark' ? '#07150e' : '#f8fafc');
     }
-  } catch (e) {}
+  } catch {}
 })();

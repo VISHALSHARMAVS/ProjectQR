@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
+import type { OrderRecord } from '../types';
 
 export function useOrderSocket(
   enabled = true,
@@ -11,6 +12,7 @@ export function useOrderSocket(
   onReviewAlert?: (review: unknown) => void
 ) {
   const queryClient = useQueryClient();
+  const [connected, setConnected] = useState(false);
   const onNewOrderRef = useRef(onNewOrder);
   const onServiceRequestRef = useRef(onServiceRequest);
   const onTableVacatedRef = useRef(onTableVacated);
@@ -23,7 +25,14 @@ export function useOrderSocket(
   useEffect(() => { onReviewAlertRef.current = onReviewAlert; }, [onReviewAlert]);
   useEffect(() => {
     if (!enabled) return;
-    const socket = io({ withCredentials: true, reconnection: true, reconnectionAttempts: Infinity });
+    const socket = io({ withCredentials: true, autoConnect: false });
+    const seenEvents = new Set<string>();
+    const isNewEvent = (key: string) => {
+      if (seenEvents.has(key)) return false;
+      seenEvents.add(key);
+      if (seenEvents.size > 250) seenEvents.delete(seenEvents.values().next().value!);
+      return true;
+    };
     const sync = (): void => {
       void queryClient.invalidateQueries({ queryKey: ['customer-session'] });
       void queryClient.invalidateQueries({ queryKey: ['customer-order'] });
@@ -35,17 +44,36 @@ export function useOrderSocket(
       void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
       void queryClient.invalidateQueries({ queryKey: ['restaurant-reviews'] });
     };
-    socket.on('connect', sync);
-    socket.on('order:new', () => {
-      onNewOrderRef.current?.();
+    socket.on('connection:ready', () => {
+      setConnected(true);
       sync();
+    });
+    const offline = () => setConnected(false);
+    socket.on('disconnect', offline);
+    socket.on('connect_error', offline);
+    socket.on('order:new', (order: OrderRecord) => {
+      if (!order?.id || !isNewEvent(`order:${order.id}`)) return;
+      const receivedAt = performance.now();
+      void queryClient.invalidateQueries({ queryKey: ['staff-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
+      if (import.meta.env.DEV) {
+        console.debug('[Mesa] Order event to queue refresh request (ms)', Math.round(performance.now() - receivedAt));
+      }
+      onNewOrderRef.current?.();
     });
     socket.on('table-cart:updated', () => {
       void queryClient.invalidateQueries({ queryKey: ['table-cart'] });
     });
     socket.on('service-request:new', (payload) => {
-      onServiceRequestRef.current?.(payload);
+      if (!payload?.id || !isNewEvent(`request:${payload.id}`)) return;
       void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
+      void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
+      onServiceRequestRef.current?.(payload);
+    });
+    socket.on('service-request:resolved', () => {
+      void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
+      void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
     });
     socket.on('order:status', sync);
     socket.on('order:settled', (payload) => {
@@ -61,6 +89,11 @@ export function useOrderSocket(
       onTableVacatedRef.current?.(payload);
       sync();
     });
-    return () => { socket.disconnect(); };
+    socket.connect();
+    return () => {
+      socket.off('disconnect', offline);
+      socket.disconnect();
+    };
   }, [enabled, queryClient]);
+  return enabled && connected;
 }

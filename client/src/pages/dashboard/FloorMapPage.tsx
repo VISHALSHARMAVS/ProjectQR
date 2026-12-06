@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorPanel, Loading, Modal, StatusPill } from '../../components/ui';
 import { ManualOrderModal } from '../../components/ManualOrderModal';
 import { useOrderSocket } from '../../hooks/useOrderSocket';
 import { useStaff } from '../../hooks/useStaff';
+import { useStaffAlertAudio } from '../../hooks/useStaffAlertAudio';
+import { StaffAlertControls } from '../../components/StaffAlertControls';
 import { api } from '../../lib/api';
 import { playComplaintAlertChime, playKitchenChime, playPaymentSuccessChime, playWaiterCallAlert } from '../../lib/audio';
 import { elapsedSince, formatTableLabel, money } from '../../lib/format';
@@ -77,51 +79,52 @@ export default function FloorMapPage() {
   const queryClient = useQueryClient();
   const staff = useStaff();
   const canManageTables = ['owner', 'manager', 'staff'].includes(staff.data?.user.role || '');
-  const [selectedTable, setSelectedTable] = useState<LiveTableInfo | null>(null);
-  const [now] = useState(() => Date.now());
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const audio = useStaffAlertAudio();
   const [punchOrderTableId, setPunchOrderTableId] = useState<string | null>(null);
   const [filterState, setFilterState] = useState<string>('ALL');
   const [reviewAlertToast, setReviewAlertToast] = useState<{ tableLabel: string; rating: number; comment?: string } | null>(null);
   const [paymentSettledToast, setPaymentSettledToast] = useState<{ tableLabel?: string; finalPaidPaise?: number } | null>(null);
 
-  const onNewOrder = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
-    playKitchenChime();
-  }, [queryClient]);
+  const onNewOrder = () => audio.play(playKitchenChime);
 
-  const onServiceRequest = useCallback((req: unknown) => {
+  const onServiceRequest = (req: unknown) => {
     const data = req as { type?: string };
     if (data.type === 'WAITER' || data.type === 'BILL') {
-      playWaiterCallAlert();
+      audio.play(playWaiterCallAlert);
     } else {
-      playKitchenChime();
+      audio.play(playKitchenChime);
     }
-    void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
-  }, [queryClient]);
+  };
 
-  const onReviewAlert = useCallback((payload: unknown) => {
+  const onReviewAlert = (payload: unknown) => {
     const data = payload as { tableLabel?: string; rating?: number; comment?: string };
-    playComplaintAlertChime();
+    audio.play(playComplaintAlertChime);
     setReviewAlertToast({
       tableLabel: data.tableLabel || 'Table',
       rating: data.rating || 1,
       comment: data.comment
     });
     void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
-  }, [queryClient]);
+  };
 
-  const onOrderSettled = useCallback((payload: unknown) => {
+  const onOrderSettled = (payload: unknown) => {
     const data = payload as { tableLabel?: string; finalPaidPaise?: number; autoConfirmed?: boolean };
-    playPaymentSuccessChime();
+    audio.play(playPaymentSuccessChime);
     setPaymentSettledToast({
       tableLabel: data.tableLabel,
       finalPaidPaise: data.finalPaidPaise
     });
     setTimeout(() => setPaymentSettledToast(null), 6000);
     void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
-  }, [queryClient]);
+  };
 
-  useOrderSocket(true, onNewOrder, onServiceRequest, undefined, onOrderSettled, onReviewAlert);
+  const connected = useOrderSocket(Boolean(staff.data), onNewOrder, onServiceRequest, undefined, onOrderSettled, onReviewAlert);
 
   const query = useQuery({
     queryKey: ['floor-map'],
@@ -133,7 +136,7 @@ export default function FloorMapPage() {
     mutationFn: (id: string) => api.patch(`/restaurant/service-requests/${id}/resolve`, {}),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['floor-map'] });
-      setSelectedTable(null);
+      setSelectedTableId(null);
     }
   });
 
@@ -141,7 +144,7 @@ export default function FloorMapPage() {
     mutationFn: (tableId: string) => api.post(`/tables/${encodeURIComponent(tableId)}/vacate`, {}),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['floor-map'] });
-      setSelectedTable(null);
+      setSelectedTableId(null);
     }
   });
 
@@ -151,6 +154,7 @@ export default function FloorMapPage() {
   }
 
   const tables = query.data.tables;
+  const selectedTable = tables.find((table) => table.id === selectedTableId);
 
   const counts = {
     total: tables.length,
@@ -183,6 +187,7 @@ export default function FloorMapPage() {
           </p>
         </div>
         <div className="toolbar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <StaffAlertControls audio={audio} connected={connected} />
           <button
             type="button"
             className="btn small"
@@ -356,8 +361,8 @@ export default function FloorMapPage() {
                 key={table.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => setSelectedTable(table)}
-                onKeyDown={(e) => { if (e.key === 'Enter') setSelectedTable(table); }}
+                onClick={() => setSelectedTableId(table.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter') setSelectedTableId(table.id); }}
                 className="surface floor-table-card"
                 style={{
                   padding: 16,
@@ -479,7 +484,7 @@ export default function FloorMapPage() {
       {selectedTable && (
         <Modal
           title={`${formatTableLabel(selectedTable.label)} Details`}
-          onClose={() => setSelectedTable(null)}
+          onClose={() => setSelectedTableId(null)}
           width={500}
         >
           <div style={{ marginBottom: 16 }}>
@@ -589,7 +594,7 @@ export default function FloorMapPage() {
               style={{ background: '#16a34a', borderColor: '#15803d', color: 'white', fontWeight: 700 }}
               onClick={() => {
                 const id = selectedTable.id;
-                setSelectedTable(null);
+                setSelectedTableId(null);
                 setPunchOrderTableId(id);
               }}
             >
@@ -601,7 +606,7 @@ export default function FloorMapPage() {
                   View & Settle in Orders →
                 </Link>
               )}
-              <button type="button" className="btn secondary" onClick={() => setSelectedTable(null)}>
+              <button type="button" className="btn secondary" onClick={() => setSelectedTableId(null)}>
                 Close
               </button>
             </div>

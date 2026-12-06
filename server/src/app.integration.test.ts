@@ -197,6 +197,7 @@ describe('restaurant-to-kitchen ordering workflow', () => {
     expect(order.totalPaise).toBe(2900);
     expect(order.items[0]?.unitPricePaise).toBe(1450);
     const eventPayload = await newOrderEvent as Record<string, unknown>;
+    expect(placed.headers['server-timing']).toContain('order_published');
     expect(eventPayload.orderNumber).toBe(placed.body.order.orderNumber);
     expect(eventPayload).not.toHaveProperty('customer');
     expect(eventPayload).not.toHaveProperty('phone');
@@ -208,6 +209,15 @@ describe('restaurant-to-kitchen ordering workflow', () => {
     expect(roomB?.has(staffSocketA.id!)).toBeFalsy();
     const duplicate = await customer.post('/api/customer/orders').send(baseOrder).expect(200);
     expect(duplicate.body.order.id).toBe(order.id);
+
+    const waiterEvent = waitForSocketEvent(staffSocketA, 'service-request:new');
+    const waiter = await customer.post('/api/customer/service-request').send({ token: tokenA, type: 'WAITER' }).expect(201);
+    expect(await waiterEvent).toMatchObject({ id: waiter.body.request.id, type: 'WAITER' });
+    const pending = await ownerA.get('/api/restaurant/service-requests').expect(200);
+    expect(pending.body.requests).toEqual(expect.arrayContaining([expect.objectContaining({ id: waiter.body.request.id })]));
+    const resolvedEvent = waitForSocketEvent(staffSocketA, 'service-request:resolved');
+    await ownerA.patch(`/api/restaurant/service-requests/${waiter.body.request.id}/resolve`).expect(200);
+    expect(await resolvedEvent).toEqual({ id: waiter.body.request.id });
 
     await kitchenAgent.get('/api/restaurant/orders').expect(200);
     await kitchenAgent.patch(`/api/restaurant/orders/${order.id}/status`).send({ status: 'PREPARING' }).expect(409);

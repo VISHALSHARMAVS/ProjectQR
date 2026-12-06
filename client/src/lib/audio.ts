@@ -1,7 +1,7 @@
-// Pure Web Audio API chimes - zero external asset dependencies, 100% reliable across browsers
+// Web Audio chimes. Staff unlock audio with a button on their device.
 let audioCtx: AudioContext | null = null;
 
-function getAudioContext(): AudioContext | null {
+function getAudioContext(resume = true): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -9,10 +9,35 @@ function getAudioContext(): AudioContext | null {
       audioCtx = new AudioContextClass();
     }
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    void audioCtx.resume();
+  if (resume && audioCtx?.state === 'suspended') {
+    void audioCtx.resume().catch(() => {});
   }
   return audioCtx;
+}
+
+export async function enableAlertAudio(): Promise<boolean> {
+  try {
+    const ctx = getAudioContext(false);
+    if (!ctx) return false;
+    if (ctx.state === 'running') return true;
+    // Some browsers leave resume pending when playback is blocked.
+    let timeout: number | undefined;
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise<void>((resolve) => { timeout = window.setTimeout(resolve, 1500); })
+      ]);
+    } finally {
+      window.clearTimeout(timeout);
+    }
+    return alertAudioIsReady();
+  } catch {
+    return false;
+  }
+}
+
+export function alertAudioIsReady(): boolean {
+  return audioCtx?.state === 'running';
 }
 
 /**

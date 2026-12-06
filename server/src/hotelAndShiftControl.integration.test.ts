@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
+import session from 'express-session';
 import supertest from 'supertest';
 import { createApplication, type ProjectQrApplication } from './app.js';
 import { DiningTable } from './models/DiningTable.js';
@@ -11,7 +12,7 @@ let app: ProjectQrApplication | undefined;
 beforeAll(async () => {
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
-  app = createApplication();
+  app = createApplication(new session.MemoryStore());
 });
 
 beforeEach(async () => {

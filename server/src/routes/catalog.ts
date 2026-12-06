@@ -12,19 +12,47 @@ import { objectIdSchema, sanitizePlainText } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { recordMasterPriceFeedback } from '../utils/masterCatalogLearner.js';
 
+const translationFields = {
+  name: z.string().trim().max(120).transform((value) => sanitizePlainText(value)),
+  description: z.string().trim().max(500).transform((value) => sanitizePlainText(value))
+};
 const translationEntrySchema = z.object({
-  name: z.string().trim().max(120).transform((value) => sanitizePlainText(value)).default(''),
-  description: z.string().trim().max(500).transform((value) => sanitizePlainText(value)).default('')
+  name: translationFields.name.default(''),
+  description: translationFields.description.default('')
 }).default({ name: '', description: '' });
 
 const translationsSchema = z.object({
   hi: translationEntrySchema,
   mr: translationEntrySchema
 }).optional();
+const translationEntryPatch = z.strictObject(translationFields).partial();
+const translationsPatch = z.strictObject({ hi: translationEntryPatch, mr: translationEntryPatch }).partial();
 
 export const categoryRouter = Router();
 const categoryInput = z.object({ name: z.string().trim().min(1).max(80), description: z.string().trim().max(300).default(''), displayOrder: z.number().int().min(0).max(10000).default(0), active: z.boolean().default(true), translations: translationsSchema });
-const categoryPatch = categoryInput.partial();
+const categoryPatch = z.strictObject({
+  name: categoryInput.shape.name,
+  description: categoryInput.shape.description.removeDefault(),
+  displayOrder: categoryInput.shape.displayOrder.removeDefault(),
+  active: categoryInput.shape.active.removeDefault(),
+  translations: translationsPatch
+}).partial();
+
+// The validated object fields are translations and nutrition. Update just their
+// supplied leaves, while explicit arrays replace the option lists.
+function catalogPatchFields(fields: Record<string, unknown>, parent = ''): Record<string, unknown> {
+  const updates: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    const field = parent ? `${parent}.${key}` : key;
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      Object.assign(updates, catalogPatchFields(value as Record<string, unknown>, field));
+    } else {
+      updates[field] = value;
+    }
+  }
+  return updates;
+}
 
 const CATEGORY_MODIFIERS = new Set(['chinese', 'indian', 'south', 'north', 'tandoor', 'continental', 'italian', 'thai', 'hot', 'cold', 'soft', 'veg', 'non']);
 const CATEGORY_SYNONYMS: Record<string, string> = {
@@ -267,8 +295,9 @@ categoryRouter.post('/', requirePermission('canEditMenu'), async (req, res) => {
 categoryRouter.patch('/:id', requirePermission('canEditMenu'), async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid category identifier.');
   const parsed = categoryPatch.safeParse(req.body);
-  if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) throw new AppError(400, 'INVALID_INPUT', 'Provide at least one valid category field.');
-  const category = await Category.findOneAndUpdate(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }), parsed.data, { returnDocument: 'after', runValidators: true });
+  const fields = parsed.success ? catalogPatchFields(parsed.data) : {};
+  if (Object.keys(fields).length === 0) throw new AppError(400, 'INVALID_INPUT', 'Provide at least one valid category field.');
+  const category = await Category.findOneAndUpdate(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }), { $set: fields }, { returnDocument: 'after', runValidators: true });
   if (!category) throw new AppError(404, 'NOT_FOUND', 'Category not found.');
   res.json({ category });
 });
@@ -322,7 +351,38 @@ const menuFields = {
   translations: translationsSchema
 };
 const menuInput = z.object(menuFields);
-const menuPatch = menuInput.partial();
+const nutritionFields = nutritionInputSchema.unwrap().shape;
+const nutritionPatch = z.strictObject({
+  caloriesKcal: nutritionFields.caloriesKcal.removeDefault(),
+  proteinG: nutritionFields.proteinG.removeDefault(),
+  carbsG: nutritionFields.carbsG.removeDefault(),
+  fatG: nutritionFields.fatG.removeDefault(),
+  fiberG: nutritionFields.fiberG.removeDefault()
+}).partial();
+const optionPatch = z.strictObject({
+  name: variantOptionInput.shape.name,
+  pricePaise: variantOptionInput.shape.pricePaise,
+  nutrition: nutritionPatch.optional()
+});
+const menuPatch = z.strictObject({
+  ...menuFields,
+  description: menuFields.description.removeDefault(),
+  roomServicePricePaise: menuFields.roomServicePricePaise.removeDefault(),
+  variants: z.array(optionPatch),
+  addons: z.array(optionPatch),
+  ean: menuFields.ean.removeDefault(),
+  imageUrl: menuFields.imageUrl.removeDefault(),
+  available: menuFields.available.removeDefault(),
+  dailyStock: menuFields.dailyStock.removeDefault(),
+  dietary: menuFields.dietary.removeDefault(),
+  servingLabel: menuFields.servingLabel.removeDefault(),
+  nutrition: nutritionPatch,
+  preparationMinutes: menuFields.preparationMinutes.removeDefault(),
+  displayOrder: menuFields.displayOrder.removeDefault(),
+  isBestseller: menuFields.isBestseller.removeDefault(),
+  isChefSpecial: menuFields.isChefSpecial.removeDefault(),
+  translations: translationsPatch
+}).partial();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 
 menuRouter.use(requireStaff);
@@ -394,7 +454,9 @@ menuRouter.post('/', requirePermission('canEditMenu'), async (req, res) => {
 menuRouter.patch('/:id', requirePermission('canEditMenu'), async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item identifier.');
   const parsed = menuPatch.safeParse(req.body);
-  if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) throw new AppError(400, 'INVALID_INPUT', 'Provide at least one valid menu item field.');
+  if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Provide at least one valid menu item field.');
+  const updateData = catalogPatchFields(parsed.data);
+  if (Object.keys(updateData).length === 0) throw new AppError(400, 'INVALID_INPUT', 'Provide at least one valid menu item field.');
   const existingItem = await MenuItem.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }));
   if (!existingItem) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
   if (parsed.data.ean !== undefined && existingItem.ean && parsed.data.ean !== existingItem.ean) {
@@ -404,13 +466,12 @@ menuRouter.patch('/:id', requirePermission('canEditMenu'), async (req, res) => {
     const category = await Category.findOne(tenantFilter(req.staff!.restaurantId, { _id: parsed.data.categoryId }));
     if (!category) throw new AppError(400, 'INVALID_CATEGORY', 'Choose a category belonging to this restaurant.');
   }
-  const updateData = { ...parsed.data };
-  if (updateData.dailyStock === 0) {
+  if (parsed.data.dailyStock === 0) {
     updateData.available = false;
-  } else if (typeof updateData.dailyStock === 'number' && updateData.dailyStock > 0 && updateData.available === undefined) {
+  } else if (typeof parsed.data.dailyStock === 'number' && parsed.data.dailyStock > 0 && parsed.data.available === undefined) {
     updateData.available = true;
   }
-  const item = await MenuItem.findOneAndUpdate(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }), updateData, { returnDocument: 'after', runValidators: true });
+  const item = await MenuItem.findOneAndUpdate(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }), { $set: updateData }, { returnDocument: 'after', runValidators: true });
   if (!item) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
   if (parsed.data.pricePaise !== undefined && item.masterItemId) {
     await recordMasterPriceFeedback(item.masterItemId, item.pricePaise);

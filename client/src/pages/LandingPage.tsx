@@ -487,7 +487,7 @@ export default function LandingPage() {
                 Launch your digital floor in 5 minutes
               </h2>
               <p style={{ color: 'rgba(255, 255, 255, 0.9)', fontSize: 16, lineHeight: 1.6, margin: '0 auto 28px', maxWidth: 540 }}>
-                Built for Indian restaurants, cafes, and hotels. Founding partner pricing at ₹699/month with 0% order commission.
+                Try Mesa free for 14 days. The first 5 verified restaurants pay ₹699/month after the trial; later signups pay ₹999/month, with no order commission.
               </p>
               <div className="landing-cta-actions" style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <Link

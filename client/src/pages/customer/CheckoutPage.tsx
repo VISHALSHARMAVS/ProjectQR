@@ -5,7 +5,7 @@ import { api, ApiError } from '../../lib/api';
 import { formatTableLabel, money } from '../../lib/format';
 import { computeCartTotalNutrition, computeLineUnitNutrition } from '../../lib/nutrition';
 import { createIdempotencyKey } from '../../lib/idempotency';
-import { DietaryBadge, EmptyState, Loading } from '../../components/ui';
+import { DietaryBadge, EmptyState, ErrorPanel, Loading } from '../../components/ui';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { useOrderSocket } from '../../hooks/useOrderSocket';
 import { localizeText, t, useGuestLang } from '../../lib/i18n';
@@ -196,8 +196,9 @@ export default function CheckoutPage() {
 
   if (session.error instanceof ApiError && (session.error.status === 401 || session.error.code === 'CUSTOMER_SESSION_TABLE_MISMATCH')) return <Navigate to={`/order/${encodeURIComponent(token)}/verify`} replace />;
   if (session.isLoading || menu.isLoading || tableCartQuery.isLoading) return <div className="customer-wrap"><Loading label="Reviewing table order…" /></div>;
-  if (!session.data) return <div className="customer-wrap"><Loading /></div>;
+  if (!session.data) return <main className="customer-wrap customer-page"><ErrorPanel message="We couldn’t load your table session." retry={() => void session.refetch()} /></main>;
   if (menu.error) return <main className="customer-wrap customer-page"><div className="form-error" style={{ marginTop: 24 }}>We couldn’t verify the current menu. Please refresh before placing your order.</div><button className="btn secondary" style={{ marginTop: 12 }} onClick={() => void menu.refetch()}>Refresh menu</button></main>;
+  if (tableCartQuery.error) return <main className="customer-wrap customer-page"><ErrorPanel message="We couldn’t load your table cart." retry={() => void tableCartQuery.refetch()} /></main>;
   const { restaurant, table, customer } = session.data;
   const brandStyle = getBrandStyle(restaurant.brandColor);
 

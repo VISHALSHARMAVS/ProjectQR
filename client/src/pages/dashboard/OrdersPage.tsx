@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { elapsedSince, formatTableLabel, money } from '../../lib/format';
 import { playComplaintAlertChime, playKitchenChime, playPaymentSuccessChime, playWaiterCallAlert } from '../../lib/audio';
@@ -8,11 +8,22 @@ import { EmptyState, ErrorPanel, Loading, Modal, StatusPill } from '../../compon
 import { useOrderSocket } from '../../hooks/useOrderSocket';
 import { printOrderReceipt } from '../../lib/printer';
 import { useStaff } from '../../hooks/useStaff';
+import { showStaffNotification, useStaffAlertAudio } from '../../hooks/useStaffAlertAudio';
+import { StaffAlertControls } from '../../components/StaffAlertControls';
 import { ItemStockModal } from '../../components/ItemStockModal';
 import { ManualOrderModal } from '../../components/ManualOrderModal';
 import type { OrderRecord, OrderStatus } from '../../types';
 
-interface OrderList { orders: OrderRecord[] }
+interface OrderList {
+  orders: OrderRecord[];
+  nextCursor: string | null;
+  pendingCounts: Record<string, number>;
+}
+interface ServiceRequestList {
+  requests: ServiceRequestItem[];
+  nextCursor: string | null;
+  pendingCount: number;
+}
 interface ServiceRequestItem {
   id: string;
   type: 'WATER' | 'CUTLERY' | 'BILL' | 'WAITER';
@@ -29,8 +40,9 @@ const serviceLabels: Record<ServiceRequestItem['type'], { title: string; icon: s
 };
 
 const filters: { label: string; value: string }[] = [
-  { label: 'All statuses', value: '' }, { label: 'New', value: 'NEW' }, { label: 'Accepted', value: 'ACCEPTED' },
-  { label: 'Preparing', value: 'PREPARING' }, { label: 'Ready', value: 'READY' }, { label: 'Delivered', value: 'DELIVERED' }, { label: 'Rejected', value: 'REJECTED' }
+  { label: 'Active', value: 'ACTIVE' }, { label: 'New', value: 'NEW' }, { label: 'Accepted', value: 'ACCEPTED' },
+  { label: 'Preparing', value: 'PREPARING' }, { label: 'Ready', value: 'READY' }, { label: 'Delivered', value: 'DELIVERED' },
+  { label: 'Rejected', value: 'REJECTED' }, { label: 'All statuses', value: '' }
 ];
 const next: Partial<Record<OrderStatus, { status: OrderStatus; label: string }>> = {
   NEW: { status: 'ACCEPTED', label: 'Accept order' },
@@ -55,7 +67,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
   const upiId = restaurant?.upiId;
   const [punchOrderOpen, setPunchOrderOpen] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
-  const [filter, setFilter] = useState(kitchen ? 'NEW' : '');
+  const [filter, setFilter] = useState('ACTIVE');
   const [now, setNow] = useState(0);
   const [rejectionOrder, setRejectionOrder] = useState<OrderRecord | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
@@ -68,73 +80,73 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
   const [settleError, setSettleError] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('pqr-kitchen-sound') !== 'false');
+  const audio = useStaffAlertAudio();
   const [activeAlert, setActiveAlert] = useState<ServiceRequestItem | null>(null);
-
-  const toggleSound = () => {
-    setSoundEnabled((prev) => {
-      const next = !prev;
-      localStorage.setItem('pqr-kitchen-sound', String(next));
-      if (next) playKitchenChime();
-      return next;
-    });
-  };
 
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
 
-  const onNewOrder = useCallback(() => {
-    setNotice('New order received! The board has been updated.');
-    if (soundEnabled) playKitchenChime();
-    if ('Notification' in window && Notification.permission === 'granted') new Notification('New Mesa order', { body: 'A customer order is ready to review.' });
+  const onNewOrder = () => {
+    setNotice('New order received. Check the New or Accepted filter.');
+    audio.play(playKitchenChime);
+    showStaffNotification('New Mesa order', 'An order is ready to review.');
     window.setTimeout(() => setNotice(''), 6000);
-  }, [soundEnabled]);
+  };
 
-  const onServiceRequest = useCallback((req: unknown) => {
+  const onServiceRequest = (req: unknown) => {
     const data = req as ServiceRequestItem;
     const label = formatTableLabel(data.tableLabel ?? 'Table');
     setNotice(`${label} requested assistance!`);
 
-    if (soundEnabled) {
-      if (data.type === 'WAITER' || data.type === 'BILL') {
-        playWaiterCallAlert();
-      } else {
-        playKitchenChime();
-      }
-    }
+    audio.play(data.type === 'WAITER' || data.type === 'BILL' ? playWaiterCallAlert : playKitchenChime);
 
     if (data.type === 'WAITER' || data.type === 'BILL') {
       setActiveAlert(data);
     }
 
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(`🔔 ${label}: ${serviceLabels[data.type]?.title ?? 'Assistance'}`, {
-        body: data.notes ? `Note: ${data.notes}` : 'Immediate staff attention requested.'
-      });
-    }
+    showStaffNotification(`${label}: ${serviceLabels[data.type]?.title ?? 'Assistance'}`, 'Staff attention requested.');
 
     window.setTimeout(() => setNotice(''), 6000);
-  }, [soundEnabled]);
+  };
 
-  const onOrderSettled = useCallback((payload: unknown) => {
+  const onOrderSettled = (payload: unknown) => {
     const data = payload as { tableLabel?: string; finalPaidPaise?: number; autoConfirmed?: boolean };
-    if (soundEnabled) playPaymentSuccessChime();
+    audio.play(playPaymentSuccessChime);
     setNotice(`💰 ${data.tableLabel || 'Table'} settled: ${data.autoConfirmed ? 'Auto-Confirmed UPI' : 'Paid'}`);
     window.setTimeout(() => setNotice(''), 6000);
     void queryClient.invalidateQueries({ queryKey: ['staff-orders'] });
-  }, [soundEnabled, queryClient]);
+  };
 
-  const onReviewAlert = useCallback((payload: unknown) => {
+  const onReviewAlert = (payload: unknown) => {
     const data = payload as { tableLabel?: string; rating?: number; comment?: string };
-    if (soundEnabled) playComplaintAlertChime();
+    audio.play(playComplaintAlertChime);
     setNotice(`🚨 Alert: ${data.tableLabel || 'Table'} submitted ${data.rating || 1}★ feedback. Immediate recovery recommended!`);
     window.setTimeout(() => setNotice(''), 8000);
     void queryClient.invalidateQueries({ queryKey: ['restaurant-reviews'] });
-  }, [soundEnabled, queryClient]);
+  };
 
-  useOrderSocket(true, onNewOrder, onServiceRequest, undefined, onOrderSettled, onReviewAlert);
+  const connected = useOrderSocket(Boolean(staff.data), onNewOrder, onServiceRequest, undefined, onOrderSettled, onReviewAlert);
 
-  const query = useQuery({ queryKey: ['staff-orders', filter], queryFn: () => api.get<OrderList>(`/restaurant/orders${filter ? `?status=${filter}` : ''}`), refetchInterval: 30_000 });
-  const serviceRequests = useQuery({ queryKey: ['service-requests'], queryFn: () => api.get<{ requests: ServiceRequestItem[] }>('/restaurant/service-requests'), refetchInterval: 15_000 });
+  const query = useInfiniteQuery({
+    queryKey: ['staff-orders', filter],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      if (filter) params.set('status', filter);
+      if (pageParam) params.set('cursor', pageParam);
+      return api.get<OrderList>(`/restaurant/orders?${params}`);
+    },
+    getNextPageParam: (page) => page.nextCursor,
+    refetchInterval: connected ? 60_000 : 5_000
+  });
+  const serviceRequests = useInfiniteQuery({
+    queryKey: ['service-requests'],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => api.get<ServiceRequestList>(
+      pageParam ? `/restaurant/service-requests?${new URLSearchParams({ cursor: pageParam })}` : '/restaurant/service-requests'
+    ),
+    getNextPageParam: (page) => page.nextCursor,
+    refetchInterval: connected ? 60_000 : 5_000
+  });
 
   const resolveRequest = useMutation({
     mutationFn: (id: string) => api.patch(`/restaurant/service-requests/${id}/resolve`, {}),
@@ -209,8 +221,10 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
 
   const reject = (): void => { if (rejectionOrder) update.mutate({ order: rejectionOrder, status: 'REJECTED', reason: rejectionReason }); };
   if (query.isLoading) return <Loading label="Loading orders…" />;
-  if (query.error || !query.data) return <ErrorPanel message={query.error instanceof ApiError ? query.error.message : 'Orders could not be loaded.'} retry={() => void query.refetch()} />;
-  const orders = query.data.orders;
+  if (!query.data) return <ErrorPanel message={query.error instanceof ApiError ? query.error.message : 'Orders could not be loaded.'} retry={() => void query.refetch()} />;
+  const orders = query.data.pages.flatMap((page) => page.orders);
+  const pendingCounts = query.data.pages[0]?.pendingCounts ?? {};
+  const requests = serviceRequests.data?.pages.flatMap((page) => page.requests) ?? [];
   const heading = kitchen ? 'Kitchen' : 'Orders';
 
   return <>
@@ -252,14 +266,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
             📦 Item Stock
           </button>
         )}
-        <button
-          type="button"
-          className={`btn small ${soundEnabled ? 'secondary' : 'ghost'}`}
-          onClick={toggleSound}
-          title={soundEnabled ? 'Click to mute chimes' : 'Click to enable chimes'}
-        >
-          {soundEnabled ? '🔔 Sound on' : '🔕 Muted'}
-        </button>
+        <StaffAlertControls audio={audio} connected={connected} />
         <button className="btn secondary small" onClick={() => void query.refetch()}>
           ↻ Refresh
         </button>
@@ -270,10 +277,10 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
     <div className="orders-filter-bar">
       {filters.map((option) => {
         const isActive = filter === option.value;
-        const count = option.value === ''
-          ? orders.length
-          : orders.filter((o) => o.status === option.value).length;
-        const isNew = option.value === 'NEW' && count > 0;
+        const count = option.value === 'ACTIVE'
+          ? Object.values(pendingCounts).reduce((total, value) => total + value, 0)
+          : pendingCounts[option.value];
+        const isNew = option.value === 'NEW' && Boolean(count);
 
         return (
           <button
@@ -283,7 +290,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
             onClick={() => setFilter(option.value)}
           >
             <span>{option.label}</span>
-            <span className="orders-count-badge">{count}</span>
+            {count !== undefined && <span className="orders-count-badge">{count}</span>}
           </button>
         );
       })}
@@ -335,7 +342,11 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
               </div>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
+          {resolveRequest.isError && <p className="form-error" role="alert">Could not acknowledge this request. Try again.</p>}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+            <button type="button" className="btn secondary" onClick={() => void audio.testWaiter()}>
+              Replay sound
+            </button>
             <button
               type="button"
               className="btn secondary"
@@ -357,16 +368,17 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
       </div>
     )}
 
-    {serviceRequests.data?.requests && serviceRequests.data.requests.length > 0 && (
+    {serviceRequests.isError && <ErrorPanel message="Assistance requests could not be loaded." retry={() => void serviceRequests.refetch()} />}
+    {requests.length > 0 && (
       <div className="surface" style={{ padding: '14px 18px', marginBottom: 16, borderLeft: '4px solid var(--orange)', background: 'var(--soft-orange)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <strong style={{ fontSize: 14, color: 'var(--orange)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            🔔 Table Assistance Requests ({serviceRequests.data.requests.length})
+            🔔 Table Assistance Requests ({serviceRequests.data?.pages[0]?.pendingCount ?? requests.length})
           </strong>
           <small className="muted">Live updates from guests</small>
         </div>
         <div style={{ display: 'grid', gap: 8 }}>
-          {serviceRequests.data.requests.map((req) => (
+          {requests.map((req) => (
             <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 12px', background: 'white', borderRadius: 8, border: '1px solid var(--line)' }}>
               <div>
                 <strong>{formatTableLabel(req.tableLabel)}</strong>: <span style={{ fontWeight: 650 }}>{req.type === 'WATER' ? '💧 Drinking Water' : req.type === 'CUTLERY' ? '🍴 Extra Plates / Cutlery' : req.type === 'BILL' ? '🧾 Request Bill' : '🙋 Call Waiter'}</span>
@@ -382,6 +394,10 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
             </div>
           ))}
         </div>
+        {serviceRequests.hasNextPage && <button className="btn secondary small" disabled={serviceRequests.isFetching}
+          onClick={() => void serviceRequests.fetchNextPage()}>
+          {serviceRequests.isFetchingNextPage ? 'Loading…' : 'Load more requests'}
+        </button>}
       </div>
     )}
 
@@ -569,6 +585,10 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
               </article>
             );
           })}</section>}
+    {query.isFetchNextPageError && <p role="alert">More orders could not be loaded. Try again.</p>}
+    {query.hasNextPage && <button className="btn secondary" disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
+      {query.isFetchingNextPage ? 'Loading…' : 'Load more orders'}
+    </button>}
     {rejectionOrder && <Modal title="Reject this order?" onClose={() => { setRejectionOrder(null); setError(''); }}><p className="muted">Tell the customer why {rejectionOrder.orderNumber} cannot be accepted. This message will appear on their tracking page.</p><div className="field" style={{ margin: '15px 0' }}><label htmlFor="reject-reason">Reason</label><textarea className="textarea" id="reject-reason" autoFocus required minLength={2} maxLength={300} value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} placeholder="e.g. One of the items is unavailable" /></div>{error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}<div className="toolbar" style={{ justifyContent: 'end' }}><button className="btn secondary" onClick={() => setRejectionOrder(null)}>Cancel</button><button className="btn danger" onClick={reject} disabled={update.isPending || rejectionReason.trim().length < 2}>{update.isPending ? 'Updating…' : 'Reject order'}</button></div></Modal>}
     {settlingOrder && (
       <Modal

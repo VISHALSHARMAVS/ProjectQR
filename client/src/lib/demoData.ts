@@ -8,7 +8,7 @@ export interface DemoState {
   orders: OrderRecord[];
 }
 
-const STORAGE_KEY = 'mesa_interactive_demo_v4';
+const STORAGE_KEY = 'mesa_interactive_demo_v5';
 
 export const initialDemoRestaurant: RestaurantInfo = {
   id: 'demo-rest-01',
@@ -169,7 +169,7 @@ export const initialDemoOrders: OrderRecord[] = [
       { menuItemId: 'item-5', name: 'Valencia Orange Cold Brew Tonic', unitPricePaise: 22000, quantity: 2, subtotalPaise: 44000, notes: '' }
     ],
     subtotalPaise: 78000,
-    totalPaise: 81900,
+    totalPaise: 78000,
     notes: '',
     rejectionReason: '',
     createdAt: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
@@ -189,7 +189,7 @@ export const initialDemoOrders: OrderRecord[] = [
       { menuItemId: 'item-3', name: 'Wild Mushroom Sourdough Pizza', unitPricePaise: 54000, quantity: 1, subtotalPaise: 54000, selectedVariant: { name: '10-inch Medium', pricePaise: 54000 }, notes: 'Extra crispy crust' }
     ],
     subtotalPaise: 54000,
-    totalPaise: 56700,
+    totalPaise: 54000,
     notes: 'Extra crispy crust requested',
     rejectionReason: '',
     createdAt: new Date(Date.now() - 7 * 60 * 1000).toISOString(),
@@ -210,7 +210,7 @@ export const initialDemoOrders: OrderRecord[] = [
       { menuItemId: 'item-2', name: 'Crispy Truffle Fries', unitPricePaise: 26000, quantity: 1, subtotalPaise: 26000, notes: '' }
     ],
     subtotalPaise: 84000,
-    totalPaise: 88200,
+    totalPaise: 84000,
     notes: '',
     rejectionReason: '',
     createdAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),

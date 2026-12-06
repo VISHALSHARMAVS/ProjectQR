@@ -22,6 +22,7 @@ import { AppError } from '../utils/errors.js';
 import { buildTallyDayCloseXml } from '../utils/tallyExport.js';
 import { labelSchema, objectIdSchema, phoneSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
+import { queueCursorFilter, queuePage } from '../utils/queuePagination.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 
@@ -472,15 +473,21 @@ restaurantRouter.post('/banner', requireRoles('owner'), upload.fields([{ name: '
 });
 
 restaurantRouter.get('/service-requests', async (req, res) => {
-  const requests = await ServiceRequest.find(tenantFilter(req.staff!.restaurantId, { status: 'PENDING' }))
-    .sort({ createdAt: -1 })
-    .limit(30)
-    .lean();
+  const filter = tenantFilter(req.staff!.restaurantId, { status: 'PENDING' });
+  const size = 30;
+  const [rows, pendingCount] = await Promise.all([
+    ServiceRequest.find({ ...filter, ...queueCursorFilter(req.query.cursor, 1) })
+      .sort({ createdAt: 1, _id: 1 }).limit(size + 1).lean(),
+    ServiceRequest.countDocuments(filter)
+  ]);
+  const { items: requests, nextCursor } = queuePage(rows, size);
   const tables = new Map(
     (await DiningTable.find({ _id: { $in: requests.map((r) => r.tableId) }, restaurantId: req.staff!.restaurantId }).select('_id label').lean())
       .map((t) => [String(t._id), t.label])
   );
   res.json({
+    nextCursor,
+    pendingCount,
     requests: requests.map((r) => ({
       id: String(r._id),
       type: r.type,
@@ -499,6 +506,7 @@ restaurantRouter.patch('/service-requests/:id/resolve', async (req, res) => {
     { returnDocument: 'after' }
   );
   if (!request) throw new AppError(404, 'NOT_FOUND', 'Service request not found.');
+  getOrderSocket()?.to(`restaurant:${req.staff!.restaurantId}`).emit('service-request:resolved', { id: String(request._id) });
   res.json({ success: true, id: String(request._id) });
 });
 

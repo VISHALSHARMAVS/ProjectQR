@@ -7,11 +7,12 @@ import {
   type DemoState
 } from '../lib/demoData';
 import { money, formatTableLabel } from '../lib/format';
-import { playKitchenChime, playPaymentSuccessChime } from '../lib/audio';
+import { calculateDemoBill, getNextDemoOrderStatus } from '../lib/demoWorkflow';
+import { playKitchenChime } from '../lib/audio';
 import { DietaryBadge, Modal, Brand } from '../components/ui';
 import { CategorySheet, type CategoryItem } from '../components/CategorySheet';
 import { ThemeToggle } from '../components/ThemeToggle';
-import type { MenuItem, MenuItemAddon, MenuItemVariant, OrderRecord, OrderStatus } from '../types';
+import type { MenuItem, MenuItemAddon, MenuItemVariant, OrderRecord } from '../types';
 
 type DemoView = 'menu' | 'kitchen' | 'dashboard' | 'floormap';
 
@@ -25,6 +26,7 @@ export default function DemoPage() {
   const [dietaryFilter, setDietaryFilter] = useState<'ALL' | 'VEG' | 'NON_VEG'>('ALL');
   const [cart, setCart] = useState<{ item: MenuItem; quantity: number; variant?: MenuItemVariant | null; addons?: MenuItemAddon[]; notes?: string }[]>([]);
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
+  const [reviewOrderOpen, setReviewOrderOpen] = useState(false);
   const [selectedVariant, setSelectedVariant] = useState<MenuItemVariant | null>(null);
   const [selectedAddons, setSelectedAddons] = useState<MenuItemAddon[]>([]);
   const [cookingNotes, setCookingNotes] = useState('');
@@ -104,15 +106,16 @@ export default function DemoPage() {
   const cartItemCount = useMemo(() => {
     return cart.reduce((sum, line) => sum + line.quantity, 0);
   }, [cart]);
+  const demoBill = useMemo(
+    () => calculateDemoBill(cartTotalPaise, state.restaurant.gstPercentage ?? 0),
+    [cartTotalPaise, state.restaurant.gstPercentage]
+  );
 
   // Place demo order
   const handlePlaceDemoOrder = () => {
     if (cart.length === 0) return;
 
-    playPaymentSuccessChime();
-    window.setTimeout(() => {
-      playKitchenChime();
-    }, 450);
+    playKitchenChime();
 
     const orderNumber = `TK-${100 + state.orders.length + 1}`;
     const newOrder: OrderRecord = {
@@ -120,11 +123,11 @@ export default function DemoPage() {
       orderNumber,
       table: { id: 'tbl-3', label: 'Table 3' },
       customer: { id: 'cust-demo', name: 'Demo Visitor' },
-      status: 'ACCEPTED',
-      statusHistory: [{ status: 'ACCEPTED', at: new Date().toISOString(), note: 'Demo order placed' }],
-      paymentStatus: 'PAID',
-      paymentMethod: 'UPI',
-      autoConfirmed: true,
+      status: 'NEW',
+      statusHistory: [{ status: 'NEW', at: new Date().toISOString(), note: 'Sample order placed in the interactive demo' }],
+      paymentStatus: 'UNPAID',
+      paymentMethod: null,
+      autoConfirmed: false,
       items: cart.map((line) => {
         const unit = (line.variant ? line.variant.pricePaise : line.item.pricePaise) +
           (line.addons?.reduce((s, a) => s + a.pricePaise, 0) || 0);
@@ -139,8 +142,8 @@ export default function DemoPage() {
           notes: line.notes || ''
         };
       }),
-      subtotalPaise: cartTotalPaise,
-      totalPaise: Math.round(cartTotalPaise * 1.05),
+      subtotalPaise: demoBill.subtotalPaise,
+      totalPaise: demoBill.totalPaise,
       notes: '',
       rejectionReason: '',
       createdAt: new Date().toISOString(),
@@ -159,19 +162,34 @@ export default function DemoPage() {
     });
 
     setCart([]);
-    showNotification(`🎉 Order ${orderNumber} placed & UPI auto-confirmed! Switch to the "Kitchen Display (KDS)" tab to watch your ticket arrive live.`);
+    setReviewOrderOpen(false);
+    showNotification(`Sample order ${orderNumber} added to this demo. No payment was taken and no restaurant received it.`);
   };
 
   // KDS Status Transitions
-  const advanceOrderStatus = (orderId: string, nextStatus: OrderStatus) => {
+  const advanceOrderStatus = (orderId: string) => {
+    const currentOrder = state.orders.find((order) => order.id === orderId);
+    const nextStatus = currentOrder ? getNextDemoOrderStatus(currentOrder.status) : null;
+    if (!nextStatus) return;
+
     playKitchenChime();
     setState((prev) => {
       const updatedOrders = prev.orders.map((o) =>
-        o.id === orderId ? { ...o, status: nextStatus } : o
+        o.id === orderId && getNextDemoOrderStatus(o.status) === nextStatus
+          ? {
+              ...o,
+              status: nextStatus,
+              statusHistory: [
+                ...o.statusHistory,
+                { status: nextStatus, at: new Date().toISOString(), note: 'Updated in the interactive demo' }
+              ],
+              updatedAt: new Date().toISOString()
+            }
+          : o
       );
       return { ...prev, orders: updatedOrders };
     });
-    showNotification(`Ticket updated to ${nextStatus.toLowerCase()}.`);
+    showNotification(`Sample ticket moved to ${nextStatus.toLowerCase()}.`);
   };
 
   // Toggle item 86 availability
@@ -313,6 +331,13 @@ export default function DemoPage() {
             );
           })}
         </div>
+        <div
+          className="page-wrap"
+          role="note"
+          style={{ padding: '8px 16px', color: 'var(--muted)', fontSize: 12, textAlign: 'center' }}
+        >
+          Demo only: sample orders, payments, and figures stay in this browser. No real payment or restaurant order is sent.
+        </div>
       </header>
 
       {/* Floating System Notification Toast */}
@@ -365,7 +390,7 @@ export default function DemoPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, overflow: 'hidden' }}>
               <span style={{ fontSize: 13, flexShrink: 0 }}>💡</span>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Order dishes here, then switch to <strong>Kitchen</strong> to see tickets arrive live!
+                Place a sample order, then switch to <strong>Kitchen</strong> to see it appear here.
               </span>
             </div>
             <button
@@ -434,7 +459,7 @@ export default function DemoPage() {
                     textOverflow: 'ellipsis'
                   }}
                 >
-                  Table 3 · PIN 2049
+                  Demo table 3 · PIN 2049
                 </p>
               </div>
             </div>
@@ -454,7 +479,7 @@ export default function DemoPage() {
                 }}
               >
                 <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--green)' }} />
-                UPI Ready
+                Demo only
               </span>
             </div>
           </header>
@@ -645,10 +670,10 @@ export default function DemoPage() {
             <aside className="swiggy-floating-cart-bar">
               <div>
                 <div className="font-mono-numbers" style={{ fontSize: 13, fontWeight: 600 }}>
-                  {cartItemCount} {cartItemCount === 1 ? 'item' : 'items'} · {money(cartTotalPaise)}
+                  {cartItemCount} {cartItemCount === 1 ? 'item' : 'items'} · {money(demoBill.totalPaise)}
                 </div>
                 <div style={{ fontSize: 11, opacity: 0.9, marginTop: 1 }}>
-                  Table 3 · Auto UPI confirm ready
+                  Sample table · No live payment
                 </div>
               </div>
               <button
@@ -662,9 +687,9 @@ export default function DemoPage() {
                   padding: '8px 16px',
                   borderRadius: 8
                 }}
-                onClick={handlePlaceDemoOrder}
+                onClick={() => setReviewOrderOpen(true)}
               >
-                Place demo order →
+                Review order →
               </button>
             </aside>
           )}
@@ -692,6 +717,50 @@ export default function DemoPage() {
             onSelectCategory={scrollToDemoCategory}
             restaurantName={state.restaurant.name}
           />
+
+          {reviewOrderOpen && (
+            <Modal title="Review your sample order" onClose={() => setReviewOrderOpen(false)} width={480}>
+              <div style={{ maxHeight: '55vh', overflowY: 'auto' }}>
+                <div className="notice" role="note" style={{ marginBottom: 14 }}>
+                  This is a demo. No payment is taken and no real restaurant receives this order.
+                </div>
+                <div style={{ display: 'grid', gap: 12 }}>
+                  {cart.map((line, index) => {
+                    const unitPaise = (line.variant?.pricePaise ?? line.item.pricePaise) +
+                      (line.addons?.reduce((sum, addon) => sum + addon.pricePaise, 0) ?? 0);
+                    return (
+                      <div key={`${line.item._id}-${index}`} style={{ borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                          <strong>{line.quantity} × {line.item.name}</strong>
+                          <strong className="font-mono-numbers">{money(unitPaise * line.quantity)}</strong>
+                        </div>
+                        {line.variant && <div className="muted" style={{ fontSize: 12 }}>{line.variant.name}</div>}
+                        {(line.addons?.length ?? 0) > 0 && (
+                          <div className="muted" style={{ fontSize: 12 }}>Extras: {line.addons?.map((addon) => addon.name).join(', ')}</div>
+                        )}
+                        {line.notes && <div className="muted" style={{ fontSize: 12 }}>Note: {line.notes}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div style={{ marginTop: 14 }}>
+                  <div className="total-row"><span>Subtotal</span><strong>{money(demoBill.subtotalPaise)}</strong></div>
+                  {state.restaurant.gstPercentage ? (
+                    <div className="total-row">
+                      <span>GST included ({state.restaurant.gstPercentage}%)</span>
+                      <span>{money(demoBill.includedTaxPaise)}</span>
+                    </div>
+                  ) : null}
+                  <div className="total-row grand"><span>Total</span><strong>{money(demoBill.totalPaise)}</strong></div>
+                  <div className="muted" style={{ fontSize: 12, textAlign: 'right' }}>Payment: not collected in this demo</div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+                <button type="button" className="btn secondary" onClick={() => setReviewOrderOpen(false)}>Keep editing</button>
+                <button type="button" className="btn" onClick={handlePlaceDemoOrder}>Place sample order</button>
+              </div>
+            </Modal>
+          )}
 
           {/* Customization Modal */}
           {customizingItem && (
@@ -814,7 +883,7 @@ export default function DemoPage() {
         <main className="page-wrap" style={{ padding: '24px 16px 64px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <span className="eyebrow" style={{ color: 'var(--orange)' }}>Live kitchen queue</span>
+              <span className="eyebrow" style={{ color: 'var(--orange)' }}>Sample kitchen queue</span>
               <h1 className="heading-4" style={{ margin: '2px 0 0' }}>Kitchen Display System (KDS)</h1>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -832,13 +901,15 @@ export default function DemoPage() {
           <div className="orders-filter-bar">
             {[
               { label: 'All active tickets', value: '' },
-              { label: 'New / Accepted', value: 'ACCEPTED' },
+              { label: 'New / Accepted', value: 'NEW_ACCEPTED' },
               { label: 'Cooking', value: 'PREPARING' },
               { label: 'Ready to serve', value: 'READY' }
             ].map((tab) => {
               const count = tab.value === ''
                 ? state.orders.filter((o) => o.status !== 'DELIVERED').length
-                : state.orders.filter((o) => o.status === tab.value).length;
+                : tab.value === 'NEW_ACCEPTED'
+                  ? state.orders.filter((o) => o.status === 'NEW' || o.status === 'ACCEPTED').length
+                  : state.orders.filter((o) => o.status === tab.value).length;
               return (
                 <button
                   key={tab.value}
@@ -863,9 +934,12 @@ export default function DemoPage() {
             }}
           >
             {state.orders
-              .filter((o) => (kdsFilter ? o.status === kdsFilter : o.status !== 'DELIVERED'))
+              .filter((o) => kdsFilter === 'NEW_ACCEPTED'
+                ? o.status === 'NEW' || o.status === 'ACCEPTED'
+                : kdsFilter ? o.status === kdsFilter : o.status !== 'DELIVERED')
               .map((order) => {
-                const isNew = order.status === 'NEW' || order.status === 'ACCEPTED';
+                const isNew = order.status === 'NEW';
+                const isAccepted = order.status === 'ACCEPTED';
                 const isCooking = order.status === 'PREPARING';
                 const isReady = order.status === 'READY';
 
@@ -938,8 +1012,13 @@ export default function DemoPage() {
                           type="button"
                           className="btn full"
                           style={{ background: 'var(--orange)' }}
-                          onClick={() => advanceOrderStatus(order.id, 'PREPARING')}
+                          onClick={() => advanceOrderStatus(order.id)}
                         >
+                          Accept order
+                        </button>
+                      )}
+                      {isAccepted && (
+                        <button type="button" className="btn full" onClick={() => advanceOrderStatus(order.id)}>
                           Start preparing →
                         </button>
                       )}
@@ -948,7 +1027,7 @@ export default function DemoPage() {
                           type="button"
                           className="btn full"
                           style={{ background: 'var(--green)' }}
-                          onClick={() => advanceOrderStatus(order.id, 'READY')}
+                          onClick={() => advanceOrderStatus(order.id)}
                         >
                           Mark ready to serve ✓
                         </button>
@@ -957,7 +1036,7 @@ export default function DemoPage() {
                         <button
                           type="button"
                           className="btn secondary full"
-                          onClick={() => advanceOrderStatus(order.id, 'DELIVERED')}
+                          onClick={() => advanceOrderStatus(order.id)}
                         >
                           Mark delivered / clear
                         </button>
@@ -1005,10 +1084,10 @@ export default function DemoPage() {
           {/* Key Stat Cards */}
           <div className="stat-grid" style={{ marginBottom: 24 }}>
             <div className="stat-card">
-              <span className="stat-caption">Today's gross sales</span>
+              <span className="stat-caption">Sample order sales</span>
               <div className="stat-value font-mono-numbers">{money(totalSalesPaise)}</div>
-              <span className="caption-3" style={{ color: 'var(--green)', marginTop: 4, display: 'block' }}>
-                ✓ 100% UPI auto-confirmed
+              <span className="caption-3" style={{ color: 'var(--muted)', marginTop: 4, display: 'block' }}>
+                Sample only · no real payments
               </span>
             </div>
 
@@ -1016,7 +1095,7 @@ export default function DemoPage() {
               <span className="stat-caption">Active kitchen tickets</span>
               <div className="stat-value font-mono-numbers">{activeOrdersCount}</div>
               <span className="caption-3" style={{ color: 'var(--muted)', marginTop: 4, display: 'block' }}>
-                Avg preparation: 11.4 mins
+                Average preparation: 11.4 mins (sample)
               </span>
             </div>
 
@@ -1029,10 +1108,10 @@ export default function DemoPage() {
             </div>
 
             <div className="stat-card">
-              <span className="stat-caption">Internal theft protection</span>
-              <div className="stat-value" style={{ color: 'var(--green)', fontSize: 24 }}>Protected</div>
+              <span className="stat-caption">Demo environment</span>
+              <div className="stat-value" style={{ color: 'var(--muted)', fontSize: 24 }}>Sample data</div>
               <span className="caption-3" style={{ color: 'var(--muted)', marginTop: 4, display: 'block' }}>
-                Fine-grained RBAC active
+                No real restaurant data or controls
               </span>
             </div>
           </div>
@@ -1040,8 +1119,8 @@ export default function DemoPage() {
           {/* Recent Orders Ledger */}
           <div className="surface" style={{ padding: 20, borderRadius: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h2 className="heading-6" style={{ margin: 0 }}>Live table orders ledger</h2>
-              <span className="caption-2" style={{ color: 'var(--muted)' }}>Real-time event stream</span>
+              <h2 className="heading-6" style={{ margin: 0 }}>Sample table orders</h2>
+              <span className="caption-2" style={{ color: 'var(--muted)' }}>Sample orders · demo only</span>
             </div>
 
             <div className="table-wrap">
@@ -1071,8 +1150,8 @@ export default function DemoPage() {
                         </span>
                       </td>
                       <td>
-                        <span style={{ color: 'var(--green)', fontWeight: 600, fontSize: 12 }}>
-                          ✓ UPI Auto-confirmed
+                        <span style={{ color: ord.paymentStatus === 'PAID' ? 'var(--muted)' : 'var(--orange)', fontWeight: 600, fontSize: 12 }}>
+                          {ord.paymentStatus === 'PAID' ? 'Simulated payment · demo' : 'Not paid · demo only'}
                         </span>
                       </td>
                     </tr>

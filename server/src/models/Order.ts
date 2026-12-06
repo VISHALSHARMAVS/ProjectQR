@@ -66,6 +66,8 @@ const orderSchema = new Schema({
 }, { timestamps: true });
 orderSchema.index({ restaurantId: 1, createdAt: -1 });
 orderSchema.index({ restaurantId: 1, status: 1, createdAt: 1 });
+orderSchema.index({ restaurantId: 1, createdAt: -1, _id: -1 });
+orderSchema.index({ restaurantId: 1, status: 1, createdAt: 1, _id: 1 });
 orderSchema.index({ restaurantId: 1, paymentStatus: 1, settledAt: -1 });
 orderSchema.index({ restaurantId: 1, orderNumber: 1 }, { unique: true });
 orderSchema.index(

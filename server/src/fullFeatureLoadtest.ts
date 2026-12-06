@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AddressInfo } from 'node:net';
 import session from 'express-session';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import { io as createSocket, type Socket } from 'socket.io-client';
-import { env } from './config/env.js';
 
 interface JsonBody {
   mockOtp?: string;
@@ -35,6 +35,7 @@ interface RestaurantAgent {
   staffPhone: string;
   categoryId: string;
   menuItemId: string;
+  menuItemIds: string[];
   tables: Array<{ tableId: string; token: string }>;
   socket: Socket;
   receivedOrderEvents: number;
@@ -44,6 +45,14 @@ interface RestaurantAgent {
 }
 
 const runId = randomUUID();
+const single = process.argv.includes('--single-restaurant');
+const simulatedIp = new AsyncLocalStorage<string>();
+const capacities = Array.from({ length: 50 }, (_, i) => i < 48 ? [2, 4, 6][i % 3]! : 4);
+const savedOrderIds: string[] = [];
+const socketDelayMs: number[] = [];
+let joined = 0;
+let nutritionChecks = 0;
+let checkFailures = 0;
 const latencies: Array<{ op: string; ms: number; status: number }> = [];
 const failures: Array<{ op: string; status?: number; message: string }> = [];
 let baseUrl = 'http://127.0.0.1:4000';
@@ -56,10 +65,20 @@ async function apiCall(
 ): Promise<{ status: number; ok: boolean; body: JsonBody; cookie?: string; ms: number }> {
   const started = performance.now();
   const headers = new Headers(options.headers);
+  const ip = simulatedIp.getStore();
+  if (single && ip) headers.set('x-forwarded-for', ip);
   if (options.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
   if (cookie) headers.set('cookie', cookie);
 
-  const response = await fetch(new URL(path, baseUrl), { ...options, headers });
+  let response: Response;
+  try {
+    response = await fetch(new URL(path, baseUrl), { ...options, headers, signal: AbortSignal.timeout(45_000) });
+  } catch (error) {
+    const ms = performance.now() - started;
+    failures.push({ op, message: error instanceof Error ? error.message : 'Network failure' });
+    latencies.push({ op, ms, status: 0 });
+    return { status: 0, ok: false, body: {}, ms };
+  }
   const ms = performance.now() - started;
   const text = await response.text();
   let body = {} as JsonBody;
@@ -138,7 +157,9 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
     body: JSON.stringify({
       defaultLanguage: langs[index % 3],
       googleReviewUrl: `https://g.page/r/mesa-${suffix}/review`,
-      enableDishReviews: true
+      enableDishReviews: true,
+      showNutritionOnMenu: true,
+      showServingSizeOnMenu: true
     })
   }, ownerCookie);
 
@@ -175,7 +196,7 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
   }, ownerCookie);
   const categoryId = catRes.body.category?._id || '';
 
-  const itemRes = await apiCall('catalog:create-item', '/api/menu', {
+  const itemRes = single ? null : await apiCall('catalog:create-item', '/api/menu', {
     method: 'POST',
     body: JSON.stringify({
       categoryId,
@@ -192,7 +213,24 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
       }
     })
   }, ownerCookie);
-  const menuItemId = itemRes.body.item?._id || '';
+  const menuItemIds = itemRes ? [itemRes.body.item?._id || ''] : [];
+  if (single) {
+    for (let i = 0; i < 50; i++) {
+      const item = await apiCall('catalog:trial-dish', '/api/menu', {
+        method: 'POST',
+        body: JSON.stringify({
+          categoryId, name: `Trial Dish ${i + 1}`, ean: `TRIAL-${i + 1}`, pricePaise: 25000,
+          servingLabel: '250 g', nutrition: { caloriesKcal: 320 + i, proteinG: 18, carbsG: 35, fatG: 10 },
+          variants: [{ name: 'Full', pricePaise: 25000, nutrition: { caloriesKcal: 320 + i, proteinG: 18, carbsG: 35, fatG: 10 } }],
+          addons: [{ name: 'Extra Butter', pricePaise: 3000, nutrition: { caloriesKcal: 45, fatG: 5 } }]
+        })
+      }, ownerCookie);
+      if (!item.ok || !item.body.item?._id) throw new Error(`Dish ${i + 1} failed: ${JSON.stringify(item.body.error ?? {})}`);
+      menuItemIds[i] = item.body.item._id;
+    }
+    if (!staffLogin.ok || !staffLogin.cookie) throw new Error('Staff login failed');
+  }
+  const menuItemId = menuItemIds[0]!;
 
   await apiCall('catalog:toggle-availability', `/api/menu/${menuItemId}/availability`, {
     method: 'PATCH',
@@ -201,10 +239,10 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
 
   // 5. Create 10 Tables per Restaurant (capacity 15 so unequal bursts fit cleanly) + Generate QRs
   const tables: Array<{ tableId: string; token: string }> = [];
-  for (let t = 1; t <= 10; t++) {
+  for (let t = 1; t <= (single ? 50 : 10); t++) {
     const tbl = await apiCall('tables:create', '/api/tables', {
       method: 'POST',
-      body: JSON.stringify({ label: `Table ${t}`, capacity: 15 })
+      body: JSON.stringify({ label: `Table ${t}`, capacity: single ? capacities[t - 1] : 15 })
     }, ownerCookie);
     const tableId = tbl.body.table?.id || '';
     const qr = await apiCall('tables:qr', `/api/tables/${tableId}/qr`, { method: 'POST' }, ownerCookie);
@@ -213,7 +251,7 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
   }
 
   // 6. Connect Kitchen/Restaurant Socket.IO
-  const socket = createSocket(baseUrl, { extraHeaders: { cookie: ownerCookie }, transports: ['websocket'], reconnection: false });
+  const socket = createSocket(baseUrl, { extraHeaders: { cookie: single ? staffCookie : ownerCookie }, transports: ['websocket'], reconnection: false });
   const agent: RestaurantAgent = {
     index,
     restaurantId,
@@ -224,6 +262,7 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
     staffPhone,
     categoryId,
     menuItemId,
+    menuItemIds,
     tables,
     socket,
     receivedOrderEvents: 0,
@@ -232,13 +271,16 @@ async function setupRestaurantAgent(index: number): Promise<RestaurantAgent> {
     targetCustomers: UNEQUAL_WEIGHTS[index] ?? 50
   };
 
-  socket.on('order:new', () => { agent.receivedOrderEvents++; });
-  socket.on('service:request', () => { agent.receivedBillEvents++; });
+  socket.on('order:new', (order: { createdAt: string }) => {
+    agent.receivedOrderEvents++;
+    socketDelayMs.push(Date.now() - new Date(order.createdAt).getTime());
+  });
+  socket.on('service-request:new', () => { agent.receivedBillEvents++; });
   socket.on('review:alert', () => { agent.receivedReviewAlerts++; });
 
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Socket timeout for restaurant ${index}`)), 10_000);
-    socket.once('connect', () => { clearTimeout(timer); resolve(); });
+    socket.once('connection:ready', () => { clearTimeout(timer); resolve(); });
     socket.once('connect_error', (err) => { clearTimeout(timer); reject(err); });
   });
 
@@ -252,6 +294,8 @@ async function runCustomerJourney(
   tablePinCache: Map<string, Promise<string>>
 ): Promise<void> {
   const table = agent.tables[tableSlot]!;
+  const dish = customerGlobalIndex % agent.menuItemIds.length;
+  const menuItemId = agent.menuItemIds[dish]!;
   const tableKey = `${agent.index}:${tableSlot}`;
 
   // 1. Scan QR
@@ -286,16 +330,23 @@ async function runCustomerJourney(
   }
 
   if (!customerCookie) return;
+  joined++;
 
   // 3. Fetch Menu + Highlights
-  await apiCall('customer:menu', `/api/customer/menu?token=${table.token}`, {}, customerCookie);
+  const menu = await apiCall('customer:menu', `/api/customer/menu?token=${table.token}`, {}, customerCookie);
+  if (single && menu.ok) {
+    const items = menu.body.items as { _id: string; nutrition?: { caloriesKcal?: number }; ean?: string }[];
+    const selected = items?.find((item) => item._id === menuItemId);
+    nutritionChecks++;
+    if (items?.length !== 50 || selected?.nutrition?.caloriesKcal !== 320 + dish) checkFailures++;
+  }
 
   // 4. Add to Cart & Read Cart
   await apiCall('customer:cart-add', '/api/customer/cart/items', {
     method: 'POST',
     body: JSON.stringify({
       token: table.token,
-      menuItemId: agent.menuItemId,
+      menuItemId,
       quantity: 1,
       selectedVariant: { name: 'Full', pricePaise: 25000 },
       selectedAddons: [{ name: 'Extra Butter', pricePaise: 3000 }],
@@ -311,7 +362,7 @@ async function runCustomerJourney(
       token: table.token,
       idempotencyKey: `lt-${runId.slice(0, 8)}-${String(customerGlobalIndex).padStart(4, '0')}`,
       items: [{
-        menuItemId: agent.menuItemId,
+        menuItemId,
         quantity: 1,
         selectedVariant: { name: 'Full', pricePaise: 25000 },
         selectedAddons: [{ name: 'Extra Butter', pricePaise: 3000 }],
@@ -321,6 +372,10 @@ async function runCustomerJourney(
     })
   }, customerCookie);
   const orderId = orderRes.body.order?.id;
+  if (single && orderId) {
+    savedOrderIds.push(orderId);
+    if ((orderRes.body.order as { totalPaise?: number }).totalPaise !== 28000) checkFailures++;
+  }
 
   // 6. Track Order
   if (orderId) {
@@ -328,11 +383,11 @@ async function runCustomerJourney(
   }
 
   // 7. Ask for Bill (Cash or Card) + Water Service Request
-  await apiCall('customer:ask-bill', '/api/customer/service-request', {
+  if (!single || customerGlobalIndex % 5 === 0) await apiCall('customer:ask-bill', '/api/customer/service-request', {
     method: 'POST',
     body: JSON.stringify({
       token: table.token,
-      type: 'BILL',
+      type: single && customerGlobalIndex % 2 === 0 ? 'WAITER' : 'BILL',
       notes: customerGlobalIndex % 2 === 0 ? 'Payment method: Cash' : 'Payment method: Card'
     })
   }, customerCookie);
@@ -348,7 +403,7 @@ async function runCustomerJourney(
         rating,
         tags: rating <= 3 ? ['SLOW_SERVICE'] : [],
         comment: rating <= 3 ? 'Slightly slow during rush' : 'Great food!',
-        dishRatings: [{ menuItemId: agent.menuItemId, name: 'Paneer Tikka Masala', liked: rating >= 4 }]
+        dishRatings: [{ menuItemId, name: single ? `Trial Dish ${dish + 1}` : 'Paneer Tikka Masala', liked: rating >= 4 }]
       })
     }, customerCookie);
     if (revRes.body.review?.id && customerGlobalIndex % 3 === 0) {
@@ -363,12 +418,12 @@ async function runCustomerJourney(
   await apiCall('customer:logout', '/api/customer/logout', { method: 'POST' }, customerCookie);
 }
 
-async function runRestaurantOperations(agent: RestaurantAgent): Promise<void> {
+async function runRestaurantOperations(agent: RestaurantAgent, waveOrderIds?: string[]): Promise<void> {
   // Fetch orders, advance a batch through kitchen workflow, settle bills, check reviews & day-close, vacate tables
   const ordersRes = await apiCall('restaurant:list-orders', '/api/restaurant/orders', {}, agent.staffCookie);
-  const orders = (ordersRes.body.orders || []).slice(0, 10);
-  for (const ord of orders) {
-    if (!ord.id) continue;
+  const orders = waveOrderIds?.map((id) => ({ id })) ?? (ordersRes.body.orders || []).slice(0, 10);
+  const advance = async (ord: { id?: string }) => {
+    if (!ord.id) return;
     await apiCall('restaurant:order-status', `/api/restaurant/orders/${ord.id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status: 'ACCEPTED' })
@@ -381,16 +436,25 @@ async function runRestaurantOperations(agent: RestaurantAgent): Promise<void> {
       method: 'PATCH',
       body: JSON.stringify({ status: 'READY' })
     }, agent.staffCookie);
+    if (single) await apiCall('restaurant:order-status', `/api/restaurant/orders/${ord.id}/status`, {
+      method: 'PATCH', body: JSON.stringify({ status: 'DELIVERED' })
+    }, agent.staffCookie);
     await apiCall('restaurant:order-settle', `/api/restaurant/orders/${ord.id}/settle`, {
       method: 'PATCH',
       body: JSON.stringify({ paymentMethod: 'CASH' })
     }, agent.staffCookie);
+  };
+  if (waveOrderIds) {
+    for (let i = 0; i < orders.length; i += 8) await Promise.all(orders.slice(i, i + 8).map(advance));
+  } else {
+    for (const order of orders) await advance(order);
   }
 
   await apiCall('restaurant:reviews', '/api/restaurant/reviews', {}, agent.staffCookie);
   await apiCall('restaurant:day-close', '/api/restaurant/day-close', {}, agent.staffCookie);
 
   // Test Forgot + Reset password on owner account at end
+  if (waveOrderIds) return;
   const forgot = await apiCall('auth:forgot-password', '/api/auth/forgot-password', {
     method: 'POST',
     body: JSON.stringify({ identifier: agent.email })
@@ -405,12 +469,15 @@ async function runRestaurantOperations(agent: RestaurantAgent): Promise<void> {
 
 async function main(): Promise<void> {
   process.env.NODE_ENV = 'test';
-  env.NODE_ENV = 'test';
+  process.env.EMAIL_MODE = 'mock';
+  process.env.OTP_MODE = 'mock';
+  process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/mesa-load-test';
   const mongod = await MongoMemoryServer.create();
-  await mongoose.connect(mongod.getUri(`mesa-full-load-${runId.slice(0, 8)}`), { maxPoolSize: 150, serverSelectionTimeoutMS: 10_000 });
+  await mongoose.connect(mongod.getUri(`mesa-full-load-${runId.slice(0, 8)}`), { maxPoolSize: single ? 40 : 150, serverSelectionTimeoutMS: 10_000 });
 
   const { createApplication } = await import('./app.js');
   const appServer = createApplication(new session.MemoryStore());
+  if (single) appServer.app.set('trust proxy', 'loopback');
   await new Promise<void>((resolve, reject) => {
     const listener = appServer.httpServer.listen(0, '127.0.0.1', resolve);
     listener.once('error', reject);
@@ -423,7 +490,8 @@ async function main(): Promise<void> {
 
   try {
     // Seed 20 restaurants concurrently in 4 batches of 5
-    for (let i = 0; i < 20; i += 5) {
+    if (single) agents.push(await setupRestaurantAgent(0));
+    for (let i = 0; !single && i < 20; i += 5) {
       const batch = await Promise.all([0, 1, 2, 3, 4].map((offset) => setupRestaurantAgent(i + offset)));
       agents.push(...batch);
     }
@@ -431,7 +499,7 @@ async function main(): Promise<void> {
     // Build 1000 customer tasks with unequal distribution across the 20 restaurants & 10 tables each
     const customerTasks: Array<{ globalIndex: number; agent: RestaurantAgent; tableSlot: number }> = [];
     let globalIndex = 0;
-    for (const agent of agents) {
+    for (const agent of single ? [] : agents) {
       for (let c = 0; c < agent.targetCustomers; c++) {
         customerTasks.push({
           globalIndex: globalIndex++,
@@ -441,10 +509,41 @@ async function main(): Promise<void> {
       }
     }
 
+    if (single) {
+      const agent = agents[0]!;
+      for (let wave = 0; wave < 10; wave++) {
+        const startOrders = savedOrderIds.length;
+        const startJoined = joined;
+        const tablePinCache = new Map<string, Promise<string>>();
+        const tasks = capacities.flatMap((capacity, tableSlot) => Array.from({ length: capacity }, () => {
+          const index = globalIndex++;
+          const task = { globalIndex: index, agent, tableSlot };
+          return task;
+        }));
+        customerTasks.push(...tasks);
+        let nextGuest = 0;
+        await Promise.all(Array.from({ length: 50 }, async () => {
+          while (nextGuest < tasks.length) {
+            const task = tasks[nextGuest++]!;
+            await simulatedIp.run(
+              `10.1.${Math.floor(task.globalIndex / 254)}.${task.globalIndex % 254 + 1}`,
+              () => runCustomerJourney(task.globalIndex, agent, task.tableSlot, tablePinCache)
+            );
+          }
+        }));
+        const orders = savedOrderIds.slice(startOrders);
+        const board = await apiCall('restaurant:peak-board', '/api/restaurant/orders?status=NEW', {}, agent.staffCookie);
+        const assistance = await apiCall('restaurant:peak-assistance', '/api/restaurant/service-requests', {}, agent.staffCookie);
+        console.log(JSON.stringify({ wave: wave + 1, scheduled: tasks.length, seated: joined - startJoined, orders: orders.length, visibleNew: board.body.orders?.length, visibleRequests: (assistance.body.requests as unknown[] | undefined)?.length }));
+        await simulatedIp.run(`10.2.0.${wave + 1}`, () => runRestaurantOperations(agent, orders));
+        await Promise.all(agent.tables.map((table) => apiCall('tables:vacate', `/api/tables/${table.tableId}/vacate`, { method: 'POST' }, agent.ownerCookie)));
+      }
+    }
+
     const tablePinCache = new Map<string, Promise<string>>();
     let cursor = 0;
     const CONCURRENCY = 50;
-    await Promise.all(
+    if (!single) await Promise.all(
       Array.from({ length: CONCURRENCY }, async () => {
         while (true) {
           const idx = cursor++;
@@ -456,7 +555,7 @@ async function main(): Promise<void> {
     );
 
     // Run restaurant-side fulfillment, billing, reviews, day-close, and forgot/reset password across all 20 restaurants
-    await Promise.all(agents.map((agent) => runRestaurantOperations(agent)));
+    if (!single) await Promise.all(agents.map((agent) => runRestaurantOperations(agent)));
 
     await new Promise((r) => setTimeout(r, 800));
     const durationSec = Math.round(((performance.now() - startedAt) / 1000) * 100) / 100;
@@ -470,10 +569,18 @@ async function main(): Promise<void> {
 
     const report = {
       restaurants: agents.length,
-      tablesPerRestaurant: 10,
-      totalTables: agents.length * 10,
+      tablesPerRestaurant: single ? 50 : 10,
+      totalTables: agents.reduce((sum, agent) => sum + agent.tables.length, 0),
+      dishesPerRestaurant: agents[0]?.menuItemIds.length,
+      seatCapacities: single ? capacities : undefined,
+      joined,
+      savedOrders: savedOrderIds.length,
+      nutritionChecks,
+      checkFailures,
+      socketOrderDelayMs: { p50: percentile(socketDelayMs, .5), p95: percentile(socketDelayMs, .95), p99: percentile(socketDelayMs, .99) },
+      successfulRequestsByOp: Object.fromEntries([...new Set(latencies.map(l => l.op))].map(op => [op, latencies.filter(l => l.op === op && l.status >= 200 && l.status < 300).length])),
       totalCustomersSimulated: customerTasks.length,
-      unequalDistributionPerRestaurant: agents.map((a) => a.targetCustomers),
+      unequalDistributionPerRestaurant: single ? undefined : agents.map((a) => a.targetCustomers),
       totalHttpRequests: latencies.length,
       totalFailures: failures.length,
       failuresByOp: failures.reduce<Record<string, number>>((acc, f) => {
