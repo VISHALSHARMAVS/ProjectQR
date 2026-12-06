@@ -11,6 +11,7 @@ import { TableCart } from '../models/TableCart.js';
 import { PaytmAdapter, resolvePaymentAdapter } from '../services/paymentAdapters.js';
 import { AppError } from '../utils/errors.js';
 import { calculateSubtotal, nextOrderStatus, resolveMenuItemLinePricing } from '../utils/orderRules.js';
+import { buildCartSnapshotSignature } from '../utils/cartIdentity.js';
 import { decrementOrderStock, rollbackOrderStock } from '../utils/stockControl.js';
 import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
 import { estimateOrderEtaRange, recordCompletedPrepTime } from '../utils/prepTimeLearner.js';
@@ -168,47 +169,131 @@ customerOrders.post('/', async (req, res) => {
   });
   if (priceChanges.length) throw new AppError(409, 'PRICE_CHANGED', 'Some prices changed. Review your cart before placing the order.');
 
-  const decrementedStock = await decrementOrderStock({
-    restaurantId,
-    items: parsed.data.items,
-    menuItemMap: itemMap as Map<string, { _id: import('mongoose').Types.ObjectId; name: string; dailyStock: number | null }>,
-    socket: orderSocket
-  });
-
-  const eta = estimateOrderEtaRange(menuItems, activeKitchenOrders);
-  const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
   const tabId = req.customer!.tabId || 'main';
   const tabLabel = req.customer!.tabLabel || 'Main Table';
-  const order = new Order({
-    restaurantId, tableId, visitId: table.currentVisitId ?? null, customerId, customerSessionId: sessionId,
-    tabId,
-    tabLabel,
-    idempotencyKey: parsed.data.idempotencyKey,
-    orderNumber: makeOrderNumber(),
-    items: snapshotItems,
-    subtotalPaise,
-    totalPaise: subtotalPaise,
-    notes: parsed.data.notes,
-    status: 'NEW',
-    statusHistory: [{ status: 'NEW', at: new Date(), note: '' }],
-    estimatedMinMinutes: eta.estimatedMinMinutes,
-    estimatedMaxMinutes: eta.estimatedMaxMinutes,
-    extraPrepMinutes: 0
-  });
-  await DiningTable.updateOne(
-    { _id: table._id, restaurantId },
-    { $inc: { stateVersion: 1 }, $set: { needsClearing: false, clearingNeededAt: null } }
-  );
+  const visitId = table.currentVisitId ?? null;
+  const requestSignature = buildCartSnapshotSignature(snapshotItems);
+  const staleBefore = new Date(Date.now() - 30_000);
+
+  let claimedCartId: import('mongoose').Types.ObjectId | null = null;
+  let claimedGeneration: number | null = null;
+  let checkoutClaimKey: string | null = null;
+
+  const existingCart = await TableCart.findOne({ restaurantId, tableId, tabId }).lean();
+  if (existingCart && (existingCart.items?.length ?? 0) > 0) {
+    const gen = existingCart.generation ?? 1;
+    const candidateClaimKey = `${restaurantId}:${tableId}:${tabId}:${visitId || 'legacy'}:gen-${gen}`;
+    const claimedCart = await TableCart.findOneAndUpdate(
+      {
+        _id: existingCart._id,
+        'items.0': { $exists: true },
+        $and: [
+          { $or: [{ generation: gen }, { generation: { $exists: false } }] },
+          {
+            $or: [
+              { activeCheckout: null },
+              { activeCheckout: { $exists: false } },
+              { 'activeCheckout.claimedAt': { $lt: staleBefore } }
+            ]
+          }
+        ]
+      },
+      {
+        $set: {
+          activeCheckout: {
+            claimKey: candidateClaimKey,
+            idempotencyKey: parsed.data.idempotencyKey,
+            sessionId,
+            claimedAt: new Date()
+          }
+        }
+      },
+      { returnDocument: 'after' }
+    ).lean();
+
+    if (!claimedCart) {
+      throw new AppError(409, 'CART_ALREADY_ORDERED', 'This shared cart is already being submitted by your tablemate.');
+    }
+    claimedCartId = claimedCart._id as import('mongoose').Types.ObjectId;
+    claimedGeneration = gen;
+    checkoutClaimKey = candidateClaimKey;
+  } else if (
+    existingCart?.lastCompletedCheckout &&
+    (existingCart.generation ?? 1) === existingCart.lastCompletedCheckout.generation + 1 &&
+    existingCart.lastCompletedCheckout.snapshotSignature === requestSignature &&
+    Date.now() - new Date(existingCart.lastCompletedCheckout.completedAt).getTime() < 5_000
+  ) {
+    throw new AppError(409, 'CART_ALREADY_ORDERED', 'This shared cart was just ordered by your tablemate.');
+  }
+
+  let decrementedStock: Awaited<ReturnType<typeof decrementOrderStock>> = [];
+  let order: InstanceType<typeof Order>;
   try {
+    decrementedStock = await decrementOrderStock({
+      restaurantId,
+      items: parsed.data.items,
+      menuItemMap: itemMap as Map<string, { _id: import('mongoose').Types.ObjectId; name: string; dailyStock: number | null }>,
+      socket: orderSocket
+    });
+
+    const tableGuard = await DiningTable.findOneAndUpdate(
+      {
+        _id: table._id,
+        restaurantId,
+        active: true,
+        ...(visitId !== null ? { currentVisitId: visitId } : {})
+      },
+      { $inc: { stateVersion: 1 }, $set: { needsClearing: false, clearingNeededAt: null } },
+      { returnDocument: 'after' }
+    );
+    if (!tableGuard) {
+      throw new AppError(409, 'TABLE_VACATED', 'This table visit was closed. Please scan the table QR code again.');
+    }
+
+    const eta = estimateOrderEtaRange(menuItems, activeKitchenOrders);
+    const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
+    order = new Order({
+      restaurantId, tableId, visitId, customerId, customerSessionId: sessionId,
+      tabId,
+      tabLabel,
+      idempotencyKey: parsed.data.idempotencyKey,
+      checkoutClaimKey,
+      orderNumber: makeOrderNumber(),
+      items: snapshotItems,
+      subtotalPaise,
+      totalPaise: subtotalPaise,
+      notes: parsed.data.notes,
+      status: 'NEW',
+      statusHistory: [{ status: 'NEW', at: new Date(), note: '' }],
+      estimatedMinMinutes: eta.estimatedMinMinutes,
+      estimatedMaxMinutes: eta.estimatedMaxMinutes,
+      extraPrepMinutes: 0
+    });
     await order.save();
   } catch (error) {
-    await rollbackOrderStock(restaurantId, decrementedStock, orderSocket);
+    if (decrementedStock.length) {
+      await rollbackOrderStock(restaurantId, decrementedStock, orderSocket);
+    }
+    if (claimedCartId && checkoutClaimKey) {
+      await TableCart.updateOne(
+        { _id: claimedCartId, 'activeCheckout.claimKey': checkoutClaimKey },
+        { $set: { activeCheckout: null } }
+      );
+    }
     const duplicateError = error && typeof error === 'object' && 'code' in error && error.code === 11000;
     if (!duplicateError) throw error;
-    const existing = await Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey });
+    const existing = await Order.findOne(
+      checkoutClaimKey
+        ? { $or: [{ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }, { restaurantId, checkoutClaimKey }] }
+        : { customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }
+    );
     if (!existing) throw error;
+    if (String(existing.customerSessionId) !== String(sessionId)) {
+      throw new AppError(409, 'CART_ALREADY_ORDERED', 'This shared cart was already ordered by your tablemate.');
+    }
     return res.status(200).json({ order: serializeOrder(existing as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) }) });
   }
+
   const savedAfter = performance.now() - startedAt;
   const response = serializeOrder(order as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) });
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
@@ -220,8 +305,30 @@ customerOrders.post('/', async (req, res) => {
     }))
   );
   void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
-  await TableCart.findOneAndUpdate({ tableId, tabId, restaurantId }, { $set: { items: [] } });
-  orderSocket?.to(`customer:${sessionId}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
+
+  if (claimedCartId && checkoutClaimKey && claimedGeneration !== null) {
+    await TableCart.updateOne(
+      { _id: claimedCartId, 'activeCheckout.claimKey': checkoutClaimKey },
+      {
+        $set: {
+          items: [],
+          activeCheckout: null,
+          lastCompletedCheckout: {
+            generation: claimedGeneration,
+            orderId: order._id,
+            snapshotSignature: requestSignature,
+            completedAt: new Date()
+          }
+        },
+        $inc: { generation: 1 }
+      }
+    );
+  } else {
+    await TableCart.findOneAndUpdate(
+      { tableId, tabId, restaurantId },
+      { $set: { items: [], activeCheckout: null }, $inc: { generation: 1 } }
+    );
+  }
   if (tabId === 'main') {
     orderSocket?.to(`table:${tableId}`).emit('table-cart:updated', { items: [] });
   } else {

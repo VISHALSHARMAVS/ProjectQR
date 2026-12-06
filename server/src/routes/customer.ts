@@ -19,6 +19,7 @@ import { TableCart } from '../models/TableCart.js';
 import { DevelopmentOtpDelivery, TwilioSmsDelivery, TwilioVerifyDelivery, type OtpDelivery } from '../services/otpDelivery.js';
 import { AppError } from '../utils/errors.js';
 import { resolveMenuItemLinePricing } from '../utils/orderRules.js';
+import { buildCartLineKey } from '../utils/cartIdentity.js';
 import { getSmartCartUpsells } from '../utils/cartUpsellLearner.js';
 import { phoneSchema, sanitizePlainText } from '../utils/validation.js';
 import { getOrderSocket } from './orders.js';
@@ -834,42 +835,70 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
   );
 
   const variantName = validatedVariant?.name || '';
+  const lineKey = buildCartLineKey({
+    menuItemId: parsed.data.menuItemId,
+    variantName,
+    addons: validatedAddons,
+    notes: cleanNotes
+  });
 
-  // Atomic upsert + retry loop for concurrent cart creation/updates on the same tab
+  // Atomic upsert + generation CAS retry loop for concurrent cart creation/updates on the same tab
   let savedCart: import('../models/TableCart.js').TableCartDoc | null = null;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 8; attempt++) {
     let cart;
     try {
       cart = await TableCart.findOneAndUpdate(
         { restaurantId: req.customer!.restaurantId, tableId: req.customer!.tableId, tabId },
-        { $setOnInsert: { restaurantId: req.customer!.restaurantId, tableId: req.customer!.tableId, tabId, items: [] } },
+        {
+          $setOnInsert: {
+            restaurantId: req.customer!.restaurantId,
+            tableId: req.customer!.tableId,
+            tabId,
+            items: [],
+            generation: 1,
+            activeCheckout: null,
+            lastCompletedCheckout: null
+          }
+        },
         { upsert: true, returnDocument: 'after' }
-      );
+      ).lean() as unknown as import('../models/TableCart.js').TableCartDoc | null;
     } catch (err) {
-      if (err && typeof err === 'object' && 'code' in err && err.code === 11000 && attempt < 4) {
+      if (err && typeof err === 'object' && 'code' in err && err.code === 11000 && attempt < 7) {
         continue;
       }
       throw err;
     }
     if (!cart) continue;
 
-    const existingIndex = cart.items.findIndex((item) => {
-      const itemVariantName = item.selectedVariant?.name || '';
-      return String(item.menuItemId) === parsed.data.menuItemId && itemVariantName === variantName;
-    });
+    if (cart.activeCheckout && Date.now() - new Date(cart.activeCheckout.claimedAt).getTime() < 30_000) {
+      throw new AppError(409, 'CHECKOUT_IN_PROGRESS', 'Checkout is currently in progress for this bill. Please wait a moment.');
+    }
+
+    const nextItems = (cart.items || []).map((item) => ({
+      ...item,
+      lineKey: item.lineKey || buildCartLineKey({
+        menuItemId: String(item.menuItemId),
+        variantName: item.selectedVariant?.name,
+        addons: item.selectedAddons,
+        notes: item.notes
+      })
+    }));
+
+    const existingIndex = nextItems.findIndex((item) => item.lineKey === lineKey);
 
     if (parsed.data.quantity <= 0) {
-      if (existingIndex >= 0) cart.items.splice(existingIndex, 1);
-    } else if (existingIndex >= 0 && cart.items[existingIndex]) {
-      const existing = cart.items[existingIndex];
+      if (existingIndex >= 0) nextItems.splice(existingIndex, 1);
+    } else if (existingIndex >= 0 && nextItems[existingIndex]) {
+      const existing = nextItems[existingIndex];
       existing.quantity = parsed.data.quantity;
       existing.unitPricePaise = calculatedUnitPrice;
       existing.selectedVariant = validatedVariant;
-      (existing as unknown as { selectedAddons: unknown[] }).selectedAddons = validatedAddons;
+      existing.selectedAddons = validatedAddons;
       if (cleanNotes) existing.notes = cleanNotes;
+      existing.lineKey = lineKey;
       existing.addedByName = customer?.name || 'Guest';
     } else {
-      cart.items.push({
+      nextItems.push({
         menuItemId: menuItem._id,
         name: menuItem.name,
         unitPricePaise: calculatedUnitPrice,
@@ -877,20 +906,38 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
         selectedVariant: validatedVariant,
         selectedAddons: validatedAddons,
         notes: cleanNotes,
+        lineKey,
         addedByName: customer?.name || 'Guest',
-        addedByCustomerId: req.customer!.customerId
+        addedByCustomerId: req.customer!.customerId as unknown as import('mongoose').Types.ObjectId
       });
     }
 
-    try {
-      savedCart = (await cart.save()) as unknown as import('../models/TableCart.js').TableCartDoc;
+    const expectedGen = cart.generation ?? 1;
+    const staleBefore = new Date(Date.now() - 30_000);
+    const updated = await TableCart.findOneAndUpdate(
+      {
+        _id: cart._id,
+        $and: [
+          { $or: [{ generation: expectedGen }, { generation: { $exists: false } }] },
+          {
+            $or: [
+              { activeCheckout: null },
+              { activeCheckout: { $exists: false } },
+              { 'activeCheckout.claimedAt': { $lt: staleBefore } }
+            ]
+          }
+        ]
+      },
+      {
+        $set: { items: nextItems, activeCheckout: null },
+        $inc: { generation: 1 }
+      },
+      { returnDocument: 'after' }
+    ).lean();
+
+    if (updated) {
+      savedCart = updated as unknown as import('../models/TableCart.js').TableCartDoc;
       break;
-    } catch (err) {
-      const errName = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
-      if ((errName === 'VersionError' || errName === 'ParallelSaveError') && attempt < 4) {
-        continue;
-      }
-      throw err;
     }
   }
   if (!savedCart) throw new AppError(409, 'CART_CONFLICT', 'Could not update cart due to concurrent edits. Please try again.');
@@ -919,7 +966,25 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
 
 customerRouter.delete('/cart', requireCustomer, requireCustomerQr, async (req, res) => {
   const tabId = req.customer!.tabId || 'main';
-  await TableCart.findOneAndUpdate({ tableId: req.customer!.tableId, tabId, restaurantId: req.customer!.restaurantId }, { $set: { items: [] } });
+  const staleBefore = new Date(Date.now() - 30_000);
+  const existing = await TableCart.findOne({ tableId: req.customer!.tableId, tabId, restaurantId: req.customer!.restaurantId }).lean();
+  if (existing) {
+    const cleared = await TableCart.findOneAndUpdate(
+      {
+        _id: existing._id,
+        $or: [
+          { activeCheckout: null },
+          { activeCheckout: { $exists: false } },
+          { 'activeCheckout.claimedAt': { $lt: staleBefore } }
+        ]
+      },
+      { $set: { items: [], activeCheckout: null }, $inc: { generation: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!cleared) {
+      throw new AppError(409, 'CHECKOUT_IN_PROGRESS', 'Checkout is currently in progress for this bill. Please wait a moment.');
+    }
+  }
   const io = getOrderSocket();
   if (tabId === 'main') {
     io?.to(`table:${req.customer!.tableId}`).emit('table-cart:updated', { items: [] });

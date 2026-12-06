@@ -37,6 +37,7 @@ const orderSchema = new Schema({
   tabId: { type: String, default: 'main', index: true },
   tabLabel: { type: String, default: 'Main Table' },
   idempotencyKey: { type: String, required: true, maxlength: 80 },
+  checkoutClaimKey: { type: String, default: null },
   orderNumber: { type: String, required: true },
   items: { type: [orderItemSchema], required: true, validate: (items: unknown[]) => items.length > 0 },
   status: { type: String, enum: orderStatuses, default: 'NEW', required: true, index: true },
@@ -75,6 +76,10 @@ orderSchema.index(
   { customerSessionId: 1, idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { customerSessionId: { $type: 'objectId' } } }
 );
+orderSchema.index(
+  { restaurantId: 1, checkoutClaimKey: 1 },
+  { unique: true, partialFilterExpression: { checkoutClaimKey: { $type: 'string' } } }
+);
 
 export interface OrderItemSnapshot {
   menuItemId: Types.ObjectId;
@@ -98,6 +103,7 @@ export interface OrderDoc {
   tabId?: string;
   tabLabel?: string;
   idempotencyKey: string;
+  checkoutClaimKey?: string | null;
   orderNumber: string;
   items: OrderItemSnapshot[];
   status: OrderStatus;
