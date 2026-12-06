@@ -233,13 +233,14 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
         return next();
       }
       if (currentSession.customerSessionId) {
-        const customerSession = await CustomerSession.findOne({ _id: currentSession.customerSessionId, revokedAt: null, expiresAt: { $gt: new Date() } }).select('_id tableId restaurantId');
+        const customerSession = await CustomerSession.findOne({ _id: currentSession.customerSessionId, revokedAt: null, expiresAt: { $gt: new Date() } }).select('_id tableId restaurantId tabId');
         if (!customerSession) return next(new Error('Authentication required'));
         socket.data.principal = {
           type: 'customer',
           customerSessionId: String(customerSession._id),
           tableId: String(customerSession.tableId),
-          restaurantId: String(customerSession.restaurantId)
+          restaurantId: String(customerSession.restaurantId),
+          tabId: customerSession.tabId || 'main'
         };
         return next();
       }
@@ -251,12 +252,13 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
   io.on('connection', (socket) => {
     const principal = socket.data.principal as
       | { type: 'staff'; userId: string; restaurantId: string }
-      | { type: 'customer'; customerSessionId: string; tableId: string; restaurantId: string };
+      | { type: 'customer'; customerSessionId: string; tableId: string; restaurantId: string; tabId: string };
     if (principal.type === 'staff') {
       socket.join(`restaurant:${principal.restaurantId}`);
     } else {
       socket.join(`customer:${principal.customerSessionId}`);
       socket.join(`table:${principal.tableId}`);
+      socket.join(`tab:${principal.tableId}:${principal.tabId || 'main'}`);
     }
     socket.emit('connection:ready', { connected: true });
     const checkTimer = setInterval(async () => {

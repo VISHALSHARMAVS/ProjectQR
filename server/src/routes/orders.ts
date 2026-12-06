@@ -3,7 +3,6 @@ import { Router } from 'express';
 import type { Server } from 'socket.io';
 import { z } from 'zod';
 import { requireCustomer, requireCustomerQr, requirePermission, requireStaff } from '../middleware/auth.js';
-import { CustomerSession } from '../models/CustomerSession.js';
 import { DiningTable } from '../models/DiningTable.js';
 import { MenuItem } from '../models/MenuItem.js';
 import { Order, orderStatuses, type OrderDoc, type OrderStatus } from '../models/Order.js';
@@ -19,6 +18,14 @@ import { recordOrderPairings } from '../utils/cartUpsellLearner.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { queueCursorFilter, queuePage } from '../utils/queuePagination.js';
+import { tryMarkTableForClearing } from '../utils/tableLifecycle.js';
+
+function buildCustomerTabFilter(tabId?: string): Record<string, unknown> {
+  const normalized = tabId || 'main';
+  return normalized === 'main'
+    ? { $or: [{ tabId: 'main' }, { tabId: { $exists: false } }] }
+    : { tabId: normalized };
+}
 
 const customerOrders = Router();
 const restaurantOrders = Router();
@@ -115,7 +122,7 @@ customerOrders.post('/', async (req, res) => {
   const ids = parsed.data.items.map((item) => item.menuItemId);
   const [duplicate, table, restaurant, menuItems, activeKitchenOrders] = await Promise.all([
     Order.findOne({ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }),
-    DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })).select('_id label tableType roomNumber needsClearing active').lean(),
+    DiningTable.findOne(tenantFilter(restaurantId, { _id: tableId, active: true })).select('_id label tableType roomNumber needsClearing active currentVisitId').lean(),
     Restaurant.findOne({ _id: restaurantId, active: true }).select('_id active').lean(),
     MenuItem.find(tenantFilter(restaurantId, { _id: { $in: ids }, available: true })).lean(),
     Order.countDocuments({ restaurantId, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } })
@@ -173,7 +180,7 @@ customerOrders.post('/', async (req, res) => {
   const tabId = req.customer!.tabId || 'main';
   const tabLabel = req.customer!.tabLabel || 'Main Table';
   const order = new Order({
-    restaurantId, tableId, customerId, customerSessionId: sessionId,
+    restaurantId, tableId, visitId: table.currentVisitId ?? null, customerId, customerSessionId: sessionId,
     tabId,
     tabLabel,
     idempotencyKey: parsed.data.idempotencyKey,
@@ -188,6 +195,10 @@ customerOrders.post('/', async (req, res) => {
     estimatedMaxMinutes: eta.estimatedMaxMinutes,
     extraPrepMinutes: 0
   });
+  await DiningTable.updateOne(
+    { _id: table._id, restaurantId },
+    { $inc: { stateVersion: 1 }, $set: { needsClearing: false, clearingNeededAt: null } }
+  );
   try {
     await order.save();
   } catch (error) {
@@ -213,26 +224,21 @@ customerOrders.post('/', async (req, res) => {
   orderSocket?.to(`customer:${sessionId}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
   if (tabId === 'main') {
     orderSocket?.to(`table:${tableId}`).emit('table-cart:updated', { items: [] });
-    orderSocket?.to(`table:${tableId}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
   } else {
     orderSocket?.to(`tab:${tableId}:${tabId}`).emit('table-cart:updated', { items: [] });
   }
+  orderSocket?.to(`tab:${tableId}:${tabId}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
   res.set('Server-Timing', `order_saved;dur=${savedAfter.toFixed(1)}, order_published;dur=${publishedAfter.toFixed(1)}, order_handler;dur=${(performance.now() - startedAt).toFixed(1)}`);
   res.status(201).json({ order: response });
 });
 
 customerOrders.get('/', async (req, res) => {
-  const tabId = req.customer!.tabId || 'main';
   const filter: Record<string, unknown> = {
     tableId: req.customer!.tableId,
     restaurantId: req.customer!.restaurantId,
-    createdAt: { $gt: new Date(Date.now() - 12 * 60 * 60 * 1000) }
+    createdAt: { $gt: new Date(Date.now() - 12 * 60 * 60 * 1000) },
+    ...buildCustomerTabFilter(req.customer!.tabId)
   };
-  if (tabId === 'main') {
-    filter.$or = [{ tabId: 'main' }, { tabId: { $exists: false } }];
-  } else {
-    filter.tabId = tabId;
-  }
   const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(30) as unknown as OrderDoc[];
   const tableInfos = await tableInfoMap(orders);
   res.json({ orders: orders.map((order) => serializeOrder(order, tableInfos.get(String(order.tableId)) ?? { label: 'Table', needsClearing: false })) });
@@ -243,7 +249,8 @@ customerOrders.get('/:id', async (req, res) => {
   const order = await Order.findOne({
     _id: req.params.id,
     tableId: req.customer!.tableId,
-    restaurantId: req.customer!.restaurantId
+    restaurantId: req.customer!.restaurantId,
+    ...buildCustomerTabFilter(req.customer!.tabId)
   }) as unknown as OrderDoc | null;
   if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found.');
   const table = await DiningTable.findOne({ _id: order.tableId, restaurantId: order.restaurantId }).select('label needsClearing');
@@ -253,15 +260,12 @@ customerOrders.get('/:id', async (req, res) => {
 customerOrders.post('/:id/payment-intent', async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid order identifier.');
 
-  const tabId = req.customer!.tabId || 'main';
   const filter: Record<string, unknown> = {
     _id: req.params.id,
     tableId: req.customer!.tableId,
-    restaurantId: req.customer!.restaurantId
+    restaurantId: req.customer!.restaurantId,
+    ...buildCustomerTabFilter(req.customer!.tabId)
   };
-  if (tabId !== 'main') {
-    filter.tabId = tabId;
-  }
 
   const order = await Order.findOne(filter) as unknown as OrderDoc | null;
   if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found.');
@@ -294,7 +298,8 @@ customerOrders.get('/:id/payment-status', async (req, res) => {
   const order = await Order.findOne({
     _id: req.params.id,
     tableId: req.customer!.tableId,
-    restaurantId: req.customer!.restaurantId
+    restaurantId: req.customer!.restaurantId,
+    ...buildCustomerTabFilter(req.customer!.tabId)
   }) as unknown as OrderDoc | null;
   if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found.');
   if (order.paymentStatus === 'PAID') return res.json({ status: 'TXN_SUCCESS', paymentStatus: 'PAID' });
@@ -425,6 +430,7 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
   const order = new Order({
     restaurantId,
     tableId: table._id,
+    visitId: table.currentVisitId ?? null,
     createdByStaffId: req.staff?.id || null,
     idempotencyKey: `staff-${Date.now()}-${randomInt(10000, 99999)}`,
     orderNumber: makeOrderNumber(),
@@ -442,6 +448,10 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     extraPrepMinutes: 0
   });
 
+  await DiningTable.updateOne(
+    { _id: table._id, restaurantId },
+    { $inc: { stateVersion: 1 }, $set: { needsClearing: false, clearingNeededAt: null } }
+  );
   try {
     await order.save();
   } catch (error) {
@@ -458,25 +468,13 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
   void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
-  orderSocket?.to(`table:${table._id}`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
+  orderSocket?.to(`tab:${table._id}:main`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
 
   res.status(201).json({ order: response });
 });
 
 async function markTableForClearing(order: Pick<OrderDoc, 'restaurantId' | 'tableId' | 'status' | 'paymentStatus'>, at: Date): Promise<void> {
-  if (order.status !== 'DELIVERED' || order.paymentStatus !== 'PAID') return;
-  const table = await DiningTable.findOneAndUpdate(
-    { _id: order.tableId, restaurantId: order.restaurantId, needsClearing: { $ne: true } },
-    { $set: { needsClearing: true, clearingNeededAt: at } },
-    { returnDocument: 'after' }
-  ).select('_id label');
-  if (!table) return;
-
-  orderSocket?.to(`restaurant:${order.restaurantId}`).emit('table:clearing_needed', {
-    tableId: String(table._id),
-    tableLabel: table.label,
-    needsClearing: true
-  });
+  await tryMarkTableForClearing(order, at, orderSocket ?? null);
 }
 
 restaurantOrders.patch('/:id/status', async (req, res) => {
@@ -511,15 +509,11 @@ restaurantOrders.patch('/:id/status', async (req, res) => {
     void recordCompletedPrepTime(updated, now);
   }
   await markTableForClearing(updated, now);
-  const [table, customerSession] = await Promise.all([
-    DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing'),
-    CustomerSession.findById(updated.customerSessionId).select('_id')
-  ]);
+  const table = await DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing');
   const response = serializeOrder(updated, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) });
   const event = { id: response.id, orderNumber: response.orderNumber, status: response.status, updatedAt: response.updatedAt, ...(status === 'REJECTED' ? { rejectionReason: response.rejectionReason } : {}) };
   orderSocket?.to(`restaurant:${req.staff!.restaurantId}`).emit('order:status', event);
-  if (customerSession) orderSocket?.to(`customer:${customerSession._id}`).emit('order:status', event);
-  orderSocket?.to(`table:${updated.tableId}`).emit('order:status', event);
+  orderSocket?.to(`tab:${updated.tableId}:${updated.tabId || 'main'}`).emit('order:status', event);
   res.json({ order: response });
 });
 
@@ -541,15 +535,11 @@ restaurantOrders.patch('/:id/eta', async (req, res) => {
   ) as unknown as OrderDoc | null;
   if (!updated) throw new AppError(409, 'ORDER_NOT_ACTIVE', 'Only active kitchen orders can have extra rush time added.');
 
-  const [table, customerSession] = await Promise.all([
-    DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing'),
-    CustomerSession.findById(updated.customerSessionId).select('_id')
-  ]);
+  const table = await DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing');
   const response = serializeOrder(updated, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) });
   const event = { id: response.id, orderNumber: response.orderNumber, status: response.status, updatedAt: response.updatedAt };
   orderSocket?.to(`restaurant:${req.staff!.restaurantId}`).emit('order:status', event);
-  if (customerSession) orderSocket?.to(`customer:${customerSession._id}`).emit('order:status', event);
-  orderSocket?.to(`table:${updated.tableId}`).emit('order:status', event);
+  orderSocket?.to(`tab:${updated.tableId}:${updated.tabId || 'main'}`).emit('order:status', event);
   res.json({ order: response });
 });
 
@@ -608,10 +598,7 @@ export async function settleOrderRecord(params: {
 
   await markTableForClearing(updated, now);
 
-  const [table, customerSession] = await Promise.all([
-    DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing'),
-    CustomerSession.findById(updated.customerSessionId).select('_id')
-  ]);
+  const table = await DiningTable.findOne({ _id: updated.tableId, restaurantId: updated.restaurantId }).select('label needsClearing');
   const response = serializeOrder(updated, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) });
 
   orderSocket?.to(`restaurant:${params.restaurantId}`).emit('order:settled', response);
@@ -621,17 +608,15 @@ export async function settleOrderRecord(params: {
     status: response.status,
     updatedAt: response.updatedAt
   });
-  if (customerSession) {
-    orderSocket?.to(`customer:${customerSession._id}`).emit('order:settled', response);
-    orderSocket?.to(`customer:${customerSession._id}`).emit('order:status', {
-      id: response.id,
-      orderNumber: response.orderNumber,
-      status: response.status,
-      updatedAt: response.updatedAt
-    });
-  }
-  orderSocket?.to(`table:${updated.tableId}`).emit('order:settled', response);
-  orderSocket?.to(`table:${updated.tableId}`).emit('order:status', {
+  const tabRoom = `tab:${updated.tableId}:${updated.tabId || 'main'}`;
+  orderSocket?.to(tabRoom).emit('order:settled', {
+    id: response.id,
+    orderNumber: response.orderNumber,
+    status: response.status,
+    paymentStatus: response.paymentStatus,
+    updatedAt: response.updatedAt
+  });
+  orderSocket?.to(tabRoom).emit('order:status', {
     id: response.id,
     orderNumber: response.orderNumber,
     status: response.status,

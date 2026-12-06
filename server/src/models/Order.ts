@@ -30,6 +30,7 @@ const statusEventSchema = new Schema({
 const orderSchema = new Schema({
   restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
   tableId: { type: Schema.Types.ObjectId, ref: 'DiningTable', required: true },
+  visitId: { type: String, default: null, index: true },
   customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: false, default: null },
   customerSessionId: { type: Schema.Types.ObjectId, ref: 'CustomerSession', required: false, default: null },
   createdByStaffId: { type: Schema.Types.ObjectId, ref: 'User', required: false, default: null },
@@ -90,6 +91,7 @@ export interface OrderDoc {
   _id: Types.ObjectId;
   restaurantId: Types.ObjectId;
   tableId: Types.ObjectId;
+  visitId?: string | null;
   customerId?: Types.ObjectId | null;
   customerSessionId?: Types.ObjectId | null;
   createdByStaffId?: Types.ObjectId | null;

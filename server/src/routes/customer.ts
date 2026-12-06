@@ -684,7 +684,9 @@ customerRouter.get('/menu', requireCustomer, requireCustomerQr, async (req, res)
 });
 
 customerRouter.post('/logout', requireCustomer, async (req, res, next) => {
-  await CustomerSession.updateOne({ _id: req.customer!.sessionId, revokedAt: null }, { $set: { revokedAt: new Date() } });
+  const sessionId = req.customer!.sessionId;
+  await CustomerSession.updateOne({ _id: sessionId, revokedAt: null }, { $set: { revokedAt: new Date() } });
+  getOrderSocket()?.in(`customer:${sessionId}`).disconnectSockets(true);
   req.session.destroy((error) => {
     if (error) return next(error);
     res.clearCookie('projectqr.sid');

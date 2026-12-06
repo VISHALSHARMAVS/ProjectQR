@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { Types } from 'mongoose';
 import multer from 'multer';
@@ -23,6 +23,7 @@ import { buildTallyDayCloseXml } from '../utils/tallyExport.js';
 import { labelSchema, objectIdSchema, phoneSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { queueCursorFilter, queuePage } from '../utils/queuePagination.js';
+import { buildCurrentVisitOrderFilter, evaluateTableClearingEligibility } from '../utils/tableLifecycle.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 
@@ -707,13 +708,11 @@ tablesRouter.post('/:id/vacate', async (req, res) => {
 
   // 1. Learn dining turnaround time (EMA) from earliest order in this sitting
   const now = new Date();
-  const earliestVisitOrder = await Order.findOne({
-    restaurantId: req.staff!.restaurantId,
-    tableId: table._id,
-    status: { $ne: 'REJECTED' },
-    createdAt: { $gt: new Date(now.getTime() - 8 * 60 * 60 * 1000) }
-  }).sort({ createdAt: 1 }).select('createdAt').lean();
+  const earliestVisitOrder = await Order.findOne(
+    buildCurrentVisitOrderFilter(req.staff!.restaurantId, table)
+  ).sort({ createdAt: 1 }).select('createdAt').lean();
 
+  let turnaroundUpdate: { avgTurnaroundMinutes?: number; turnaroundSampleCount?: number } = {};
   if (earliestVisitOrder) {
     const durationMins = (now.getTime() - new Date(earliestVisitOrder.createdAt).getTime()) / 60_000;
     if (durationMins >= 5 && durationMins <= 360) {
@@ -722,19 +721,32 @@ tablesRouter.post('/:id/vacate', async (req, res) => {
       const nextAvg = prevSamples === 0
         ? Math.round(durationMins)
         : Math.round((prevAvg * 0.75) + (durationMins * 0.25));
-      table.avgTurnaroundMinutes = Math.min(600, Math.max(1, nextAvg));
-      table.turnaroundSampleCount = prevSamples + 1;
+      turnaroundUpdate = {
+        avgTurnaroundMinutes: Math.min(600, Math.max(1, nextAvg)),
+        turnaroundSampleCount: prevSamples + 1
+      };
     }
   }
 
-  // 2. Mark table clean and ready, reset Table PIN defense
-  table.needsClearing = false;
-  table.clearingNeededAt = null;
-  table.clearedAt = now;
-  table.clearedBy = req.staff!.id as unknown as import('mongoose').Types.ObjectId;
-  table.currentPin = null;
-  table.currentPinExpiresAt = null;
-  await table.save();
+  // 2. Atomically mark table clean, rotate visitId, bump stateVersion, and reset Table PIN defense
+  const vacatedTable = await DiningTable.findOneAndUpdate(
+    tenantFilter(req.staff!.restaurantId, { _id: table._id }),
+    {
+      $set: {
+        needsClearing: false,
+        clearingNeededAt: null,
+        clearedAt: now,
+        clearedBy: req.staff!.id as unknown as import('mongoose').Types.ObjectId,
+        currentPin: null,
+        currentPinExpiresAt: null,
+        currentVisitId: randomUUID(),
+        ...turnaroundUpdate
+      },
+      $inc: { stateVersion: 1 }
+    },
+    { returnDocument: 'after' }
+  );
+  if (!vacatedTable) throw new AppError(404, 'NOT_FOUND', 'Table not found.');
 
   // 2. Revoke all active customer sessions for this table
   await CustomerSession.updateMany(
@@ -761,8 +773,11 @@ tablesRouter.post('/:id/vacate', async (req, res) => {
   socket?.to(`restaurant:${req.staff!.restaurantId}`).emit('table:vacated', {
     tableId: String(table._id),
     tableLabel: table.label,
-    clearedAt: table.clearedAt
+    clearedAt: vacatedTable.clearedAt
   });
+  setTimeout(() => {
+    socket?.in(`table:${table._id}`).disconnectSockets(true);
+  }, 50).unref?.();
 
   res.json({
     success: true,
@@ -776,12 +791,29 @@ tablesRouter.post('/:id/vacate', async (req, res) => {
 });
 tablesRouter.post('/:id/mark-clearing', async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid table identifier.');
+  const existing = await DiningTable.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }))
+    .select('_id label currentVisitId clearedAt needsClearing stateVersion')
+    .lean();
+  if (!existing) throw new AppError(404, 'NOT_FOUND', 'Table not found.');
+
+  const eligibility = await evaluateTableClearingEligibility(req.staff!.restaurantId, existing);
+  if (!eligibility.eligible) {
+    throw new AppError(409, 'TABLE_NOT_ELIGIBLE_FOR_CLEARING', 'Cannot mark table for clearing while orders in the current visit are active or unpaid.');
+  }
+
+  const casFilter: Record<string, unknown> = {
+    ...tenantFilter(req.staff!.restaurantId, { _id: existing._id }),
+    ...(existing.currentVisitId !== undefined ? { currentVisitId: existing.currentVisitId } : {}),
+    ...(typeof existing.stateVersion === 'number'
+      ? { stateVersion: existing.stateVersion }
+      : { $or: [{ stateVersion: 0 }, { stateVersion: { $exists: false } }] })
+  };
   const table = await DiningTable.findOneAndUpdate(
-    tenantFilter(req.staff!.restaurantId, { _id: req.params.id }),
-    { $set: { needsClearing: true, clearingNeededAt: new Date() } },
+    casFilter,
+    { $set: { needsClearing: true, clearingNeededAt: new Date() }, $inc: { stateVersion: 1 } },
     { returnDocument: 'after' }
   );
-  if (!table) throw new AppError(404, 'NOT_FOUND', 'Table not found.');
+  if (!table) throw new AppError(409, 'TABLE_STATE_CHANGED', 'Table state changed concurrently. Refresh and try again.');
 
   const socket = getOrderSocket();
   socket?.to(`restaurant:${req.staff!.restaurantId}`).emit('table:clearing_needed', {
