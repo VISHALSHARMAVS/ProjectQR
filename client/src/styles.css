@@ -652,10 +652,6 @@ p, body, .body-1, .body-2, .body-3, .body-4, .body-5, .body-6 {
   color: var(--muted);
   margin: 4px 0 0;
   text-wrap: pretty;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .swiggy-social-badge {
   display: inline-flex;

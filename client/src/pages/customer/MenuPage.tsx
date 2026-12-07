@@ -753,7 +753,10 @@ export default function CustomerMenuPage() {
                               WebkitLineClamp: 2,
                               WebkitBoxOrient: 'vertical',
                               overflow: 'hidden'
-                            } : undefined}
+                            } : {
+                              display: 'block',
+                              overflow: 'visible'
+                            }}
                           >
                             {descText}
                           </p>
