@@ -69,6 +69,7 @@ export function BarcodeScannerModal({ onClose, onSelectProduct }: BarcodeScanner
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const zxingControlsRef = useRef<{ stop: () => void } | null>(null);
   const lastScannedRef = useRef<string>('');
 
   const stopCamera = useCallback(() => {
@@ -76,9 +77,20 @@ export function BarcodeScannerModal({ onClose, onSelectProduct }: BarcodeScanner
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (zxingControlsRef.current) {
+      try {
+        zxingControlsRef.current.stop();
+      } catch {
+        // Ignore cleanup errors
+      }
+      zxingControlsRef.current = null;
+    }
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) track.stop();
       streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
     }
     setScanning(false);
   }, []);
@@ -112,38 +124,74 @@ export function BarcodeScannerModal({ onClose, onSelectProduct }: BarcodeScanner
       setCameraError('Camera access is unavailable in this browser. Enter the barcode manually below.');
       return;
     }
-    if (!window.BarcodeDetector) {
-      setCameraError('Live camera barcode decoding is not supported in this browser. Use manual entry below.');
-      return;
-    }
+
+    lastScannedRef.current = '';
+    const handleDetected = (rawValue: string) => {
+      const value = rawValue.trim();
+      if (!value || value === lastScannedRef.current) return;
+      lastScannedRef.current = value;
+      setBarcode(value);
+      stopCamera();
+      void performLookup(value);
+    };
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      streamRef.current = stream;
-      setScanning(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
-      const scanFrame = async () => {
-        if (!streamRef.current || !videoRef.current) return;
-        try {
-          const detected = await detector.detect(videoRef.current);
-          const value = detected[0]?.rawValue?.trim();
-          if (value && value !== lastScannedRef.current) {
-            lastScannedRef.current = value;
-            setBarcode(value);
-            stopCamera();
-            void performLookup(value);
-            return;
-          }
-        } catch {
-          // Ignore transient decode frame errors
+      if (window.BarcodeDetector) {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        streamRef.current = stream;
+        setScanning(true);
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
         }
+        const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'code_128'] });
+        const scanFrame = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          try {
+            const detected = await detector.detect(videoRef.current);
+            const value = detected[0]?.rawValue;
+            if (value) {
+              handleDetected(value);
+              return;
+            }
+          } catch {
+            // Ignore transient decode frame errors
+          }
+          rafRef.current = requestAnimationFrame(() => void scanFrame());
+        };
         rafRef.current = requestAnimationFrame(() => void scanFrame());
-      };
-      rafRef.current = requestAnimationFrame(() => void scanFrame());
+        return;
+      }
+
+      // Fallback for desktop Windows/Firefox/iOS Safari where window.BarcodeDetector is unavailable
+      if (!videoRef.current) {
+        setCameraError('Camera preview element is not ready. Please try again.');
+        return;
+      }
+      setScanning(true);
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([
+        import('@zxing/browser'),
+        import('@zxing/library')
+      ]);
+      const hints = new Map();
+      hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+        BarcodeFormat.UPC_E,
+        BarcodeFormat.ITF,
+        BarcodeFormat.CODE_128
+      ]);
+      const reader = new BrowserMultiFormatReader(hints);
+      const controls = await reader.decodeFromConstraints(
+        { video: { facingMode: 'environment' } },
+        videoRef.current,
+        (decoded) => {
+          const text = decoded?.getText();
+          if (text) handleDetected(text);
+        }
+      );
+      zxingControlsRef.current = controls;
     } catch {
       stopCamera();
       setCameraError('Camera permission denied or unavailable. Enter the barcode manually below.');
@@ -207,11 +255,18 @@ export function BarcodeScannerModal({ onClose, onSelectProduct }: BarcodeScanner
         </div>
 
         {cameraError && <div className="form-error" style={{ marginTop: 10 }}>{cameraError}</div>}
-        {scanning && (
-          <div style={{ marginTop: 10, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--line)', background: '#000' }}>
-            <video ref={videoRef} playsInline muted style={{ width: '100%', maxHeight: 220, objectFit: 'cover', display: 'block' }} />
-          </div>
-        )}
+        <div
+          style={{
+            display: scanning ? 'block' : 'none',
+            marginTop: 10,
+            borderRadius: 10,
+            overflow: 'hidden',
+            border: '1px solid var(--line)',
+            background: '#000'
+          }}
+        >
+          <video ref={videoRef} playsInline muted style={{ width: '100%', maxHeight: 240, objectFit: 'cover', display: 'block' }} />
+        </div>
         {error && <div className="form-error" style={{ marginTop: 10 }}>{error}</div>}
 
         {result && (
