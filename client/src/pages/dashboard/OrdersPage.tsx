@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
@@ -82,14 +82,21 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
   const [error, setError] = useState('');
   const audio = useStaffAlertAudio();
   const [activeAlert, setActiveAlert] = useState<ServiceRequestItem | null>(null);
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const lastSocketAlertAtRef = useRef<number>(0);
 
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
 
-  const onNewOrder = () => {
+  const triggerNewOrderAlert = () => {
     setNotice('New order received. Check the New or Accepted filter.');
     audio.play(playKitchenChime);
     showStaffNotification('New Mesa order', 'An order is ready to review.');
     window.setTimeout(() => setNotice(''), 6000);
+  };
+
+  const onNewOrder = () => {
+    lastSocketAlertAtRef.current = Date.now();
+    triggerNewOrderAlert();
   };
 
   const onServiceRequest = (req: unknown) => {
@@ -138,6 +145,23 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
     getNextPageParam: (page) => page.nextCursor,
     refetchInterval: connected ? 60_000 : 5_000
   });
+
+  // Fallback alert if a NEW order arrives via polling while Socket.IO is reconnecting
+  useEffect(() => {
+    const pages = query.data?.pages;
+    if (!pages) return;
+    const allOrders = pages.flatMap((p) => p.orders);
+    if (seenOrderIdsRef.current === null) {
+      seenOrderIdsRef.current = new Set(allOrders.map((o) => o.id));
+      return;
+    }
+    const unseenNew = allOrders.some((o) => o.status === 'NEW' && !seenOrderIdsRef.current!.has(o.id));
+    for (const o of allOrders) seenOrderIdsRef.current.add(o.id);
+    if (unseenNew && Date.now() - lastSocketAlertAtRef.current > 3000) {
+      lastSocketAlertAtRef.current = Date.now();
+      triggerNewOrderAlert();
+    }
+  }, [query.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const serviceRequests = useInfiniteQuery({
     queryKey: ['service-requests'],
     initialPageParam: null as string | null,
@@ -147,6 +171,23 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
     getNextPageParam: (page) => page.nextCursor,
     refetchInterval: connected ? 60_000 : 5_000
   });
+
+  // Fallback alert if a NEW order arrives via polling while Socket.IO is reconnecting
+  useEffect(() => {
+    const pages = query.data?.pages;
+    if (!pages) return;
+    const allOrders = pages.flatMap((p) => p.orders);
+    if (seenOrderIdsRef.current === null) {
+      seenOrderIdsRef.current = new Set(allOrders.map((o) => o.id));
+      return;
+    }
+    const unseenNew = allOrders.some((o) => o.status === 'NEW' && !seenOrderIdsRef.current!.has(o.id));
+    for (const o of allOrders) seenOrderIdsRef.current.add(o.id);
+    if (unseenNew && Date.now() - lastSocketAlertAtRef.current > 3000) {
+      lastSocketAlertAtRef.current = Date.now();
+      triggerNewOrderAlert();
+    }
+  }, [query.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resolveRequest = useMutation({
     mutationFn: (id: string) => api.patch(`/restaurant/service-requests/${id}/resolve`, {}),
