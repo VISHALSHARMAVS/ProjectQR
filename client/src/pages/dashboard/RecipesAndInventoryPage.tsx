@@ -389,7 +389,7 @@ export default function RecipesAndInventoryPage() {
                   key={d.menuItemId}
                   type="button"
                   onClick={() => {
-                    setSelectedMenuId(d.menuItemId);
+                    void loadMenuRecipe(d.menuItemId);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   style={{
