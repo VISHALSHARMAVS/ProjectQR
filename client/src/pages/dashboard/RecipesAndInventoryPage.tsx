@@ -385,7 +385,27 @@ export default function RecipesAndInventoryPage() {
             <h3 style={{ margin: '0 0 10px' }}>Menu Food Cost &amp; Margin Summary</h3>
             <div style={{ display: 'grid', gap: 8 }}>
               {(costingQuery.data?.dishes || []).map((d) => (
-                <div key={d.menuItemId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 8 }}>
+                <button
+                  key={d.menuItemId}
+                  type="button"
+                  onClick={() => {
+                    setSelectedMenuId(d.menuItemId);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '8px 10px',
+                    border: selectedMenuId === d.menuItemId ? '1.5px solid var(--green)' : '1px solid var(--line)',
+                    borderRadius: 8,
+                    background: 'var(--paper)',
+                    color: 'var(--ink)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    width: '100%'
+                  }}
+                >
                   <div>
                     <strong>{d.name}</strong>
                     <div className="muted" style={{ fontSize: 12 }}>Sell: {money(d.sellingPricePaise)}</div>
@@ -397,10 +417,10 @@ export default function RecipesAndInventoryPage() {
                         <div className="muted" style={{ fontSize: 12 }}>Margin: {money(d.grossMarginPaise ?? 0)}</div>
                       </>
                     ) : (
-                      <span className="muted" style={{ fontSize: 12 }}>No recipe linked</span>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--green)' }}>Select / Adopt Recipe →</span>
                     )}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>

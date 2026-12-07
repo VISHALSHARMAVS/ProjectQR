@@ -54,9 +54,15 @@ export function isAllowedOrigin(origin: string | undefined, host?: string | null
     if (list.includes(origin)) return true;
   }
 
-  // 4. Any official Mesa/ProjectQR deployment domain on onrender.com
+  // 4. Any official Mesa/ProjectQR deployment domain (trymesa.online & onrender.com)
   try {
     const originUrl = new URL(origin);
+    if (
+      originUrl.protocol === 'https:' &&
+      (originUrl.hostname === 'trymesa.online' || originUrl.hostname === 'www.trymesa.online')
+    ) {
+      return true;
+    }
     if (originUrl.protocol === 'https:' && originUrl.hostname.endsWith('.onrender.com')) {
       const sub = originUrl.hostname.slice(0, -'.onrender.com'.length);
       if (
