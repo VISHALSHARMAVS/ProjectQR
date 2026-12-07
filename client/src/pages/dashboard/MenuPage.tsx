@@ -5,6 +5,7 @@ import { api, ApiError } from '../../lib/api';
 import { money, paiseFromRupees } from '../../lib/format';
 import { getServingScaleFactor, roundMacro } from '../../lib/nutrition';
 import { MasterCatalogModal } from '../../components/MasterCatalogModal';
+import { BarcodeScannerModal } from '../../components/BarcodeScannerModal';
 import { DietaryBadge, EmptyState, ErrorPanel, Loading, Modal } from '../../components/ui';
 import type { Category, DietaryType, MasterMenuItem, MenuItem, MenuItemAddon, MenuItemVariant } from '../../types';
 
@@ -78,6 +79,7 @@ export default function MenuPage() {
   const [editing, setEditing] = useState<MenuItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [masterModalOpen, setMasterModalOpen] = useState(() => searchParams.get('importMaster') === '1');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [eanLookupMsg, setEanLookupMsg] = useState('');
   const [eanLookupLoading, setEanLookupLoading] = useState(false);
@@ -352,6 +354,12 @@ export default function MenuPage() {
           <Link className="btn secondary" to="/dashboard/categories">
             📂 Categories
           </Link>
+          <Link className="btn secondary" to="/dashboard/catalog">
+            🔍 Catalog &amp; CSV
+          </Link>
+          <button type="button" className="btn secondary" onClick={() => setScannerOpen(true)}>
+            📷 Scan Barcode
+          </button>
           <button type="button" className="btn secondary" onClick={() => setMasterModalOpen(true)}>
             📚 Import from Master Menu
           </button>
@@ -836,6 +844,21 @@ export default function MenuPage() {
         </Modal>
       )}
 
+      {scannerOpen && (
+        <BarcodeScannerModal
+          onClose={() => setScannerOpen(false)}
+          onSelectProduct={(prod) => {
+            openEdit();
+            setForm((prev) => ({
+              ...prev,
+              ean: prod.ean,
+              name: prod.name,
+              dietary: prod.dietary,
+              servingLabel: prod.servingLabel || prev.servingLabel
+            }));
+          }}
+        />
+      )}
       {masterModalOpen && (
         <MasterCatalogModal
           onClose={() => {

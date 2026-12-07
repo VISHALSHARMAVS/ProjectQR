@@ -17,6 +17,7 @@ import { User } from './models/User.js';
 import { Plan } from './models/Plan.js';
 import { Subscription, subscriptionStatuses, type SubscriptionDoc } from './models/Subscription.js';
 import { MasterMenuItem } from './models/MasterMenuItem.js';
+import { catalogIntelRouter } from './routes/catalogIntelligence.js';
 import { PlatformAdminAudit } from './models/PlatformAdminAudit.js';
 import { verifyPassword } from './services/password.js';
 import { DEFAULT_SUBSCRIPTION_PLAN_KEY, ensureDefaultSubscriptionPlan } from './services/subscriptionPricing.js';
@@ -213,6 +214,7 @@ class LocalAdminSessionStore extends session.Store {
 
   const api = express.Router();
   api.use(requireAdmin);
+  api.use('/catalog-intel', catalogIntelRouter);
   api.get('/status', (_req, res) => res.json({ version: 2 }));
   api.get('/overview', async (_req, res, next) => {
     try {

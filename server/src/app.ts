@@ -17,7 +17,9 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import authRouter from './routes/auth.js';
 import { categoryRouter, menuRouter } from './routes/catalog.js';
+import { catalogIntelRouter } from './routes/catalogIntelligence.js';
 import { masterMenuRouter } from './routes/masterMenu.js';
+import { recipesRouter } from './routes/recipes.js';
 import { customerRouter, publicRouter } from './routes/customer.js';
 import { mountOrderRoutes } from './routes/orders.js';
 import { restaurantRouter, staffRouter, tablesRouter } from './routes/restaurant.js';
@@ -190,6 +192,8 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
   app.use('/api/categories', categoryRouter);
   app.use('/api/menu', menuRouter);
   app.use('/api/master-menu', masterMenuRouter);
+  app.use('/api/catalog-intel', catalogIntelRouter);
+  app.use('/api/recipes', recipesRouter);
   app.use('/api/tables', tablesRouter);
   app.use('/api/restaurant', restaurantRouter);
   app.use('/api/restaurant/reviews', restaurantReviewRouter);

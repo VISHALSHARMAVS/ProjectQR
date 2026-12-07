@@ -14,6 +14,8 @@ const TrackingPage = lazy(() => import('./pages/customer/TrackingPage'));
 const OverviewPage = lazy(() => import('./pages/dashboard/OverviewPage'));
 const FloorMapPage = lazy(() => import('./pages/dashboard/FloorMapPage'));
 const MenuPage = lazy(() => import('./pages/dashboard/MenuPage'));
+const CatalogIntelligencePage = lazy(() => import('./pages/dashboard/CatalogIntelligencePage'));
+const RecipesAndInventoryPage = lazy(() => import('./pages/dashboard/RecipesAndInventoryPage'));
 const CategoriesPage = lazy(() => import('./pages/dashboard/CategoriesPage'));
 const TablesPage = lazy(() => import('./pages/dashboard/TablesPage'));
 const OrdersPage = lazy(() => import('./pages/dashboard/OrdersPage'));
@@ -74,6 +76,8 @@ export default function App() {
         <Route path="overview" element={<ManagementOnly><OverviewPage /></ManagementOnly>} />
         <Route path="floor-map" element={<FloorMapPage />} />
         <Route path="menu" element={<ManagementOnly><MenuPage /></ManagementOnly>} />
+        <Route path="catalog" element={<ManagementOnly><CatalogIntelligencePage /></ManagementOnly>} />
+        <Route path="recipes" element={<ManagementOnly><RecipesAndInventoryPage /></ManagementOnly>} />
         <Route path="categories" element={<ManagementOnly><CategoriesPage /></ManagementOnly>} />
         <Route path="tables" element={<TablesPage />} />
         <Route path="orders" element={<OrdersPage />} />
