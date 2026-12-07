@@ -14,6 +14,10 @@ let uploadDirectory: string | undefined;
 let MenuItem: typeof import('./models/MenuItem.js').MenuItem;
 let MasterMenuItem: typeof import('./models/MasterMenuItem.js').MasterMenuItem;
 let seedMasterCatalog: typeof import('./seedMasterCatalog.js').seedMasterCatalog;
+let ensureStarterMasterCatalog: typeof import('./seedMasterCatalog.js').ensureStarterMasterCatalog;
+let STARTER_MASTER_CATALOG: typeof import('./data/masterCatalogData.js').STARTER_MASTER_CATALOG;
+let computeStarterRecipeNutrition: typeof import('./data/masterRecipeDefaults.js').computeStarterRecipeNutrition;
+let MASTER_RECIPE_DEFAULTS: typeof import('./data/masterRecipeDefaults.js').MASTER_RECIPE_DEFAULTS;
 
 function agent() {
   return supertest.agent(app!.httpServer);
@@ -56,7 +60,9 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     const { createApplication } = await import('./app.js');
     ({ MenuItem } = await import('./models/MenuItem.js'));
     ({ MasterMenuItem } = await import('./models/MasterMenuItem.js'));
-    ({ seedMasterCatalog } = await import('./seedMasterCatalog.js'));
+    ({ seedMasterCatalog, ensureStarterMasterCatalog } = await import('./seedMasterCatalog.js'));
+    ({ STARTER_MASTER_CATALOG } = await import('./data/masterCatalogData.js'));
+    ({ computeStarterRecipeNutrition, MASTER_RECIPE_DEFAULTS } = await import('./data/masterRecipeDefaults.js'));
 
     await connectDatabase();
     app = createApplication(new session.MemoryStore());
@@ -168,5 +174,63 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     expect(adopted.body.createdIngredientsCount).toBeGreaterThanOrEqual(5);
     expect(adopted.body.recipe.nutritionSource).toBe('STANDARD_ESTIMATE');
     expect(adopted.body.costing.computedCostPaise).toBeGreaterThan(0);
+  });
+
+  it('covers 100% of prepared starter dishes with recipes and backfills existing DB items safely', async () => {
+    const preparedEans = STARTER_MASTER_CATALOG.filter((i) => !i.isPackagedGood).map((i) => i.ean);
+    expect(preparedEans.length).toBe(47);
+
+    // Simulate pre-existing DB master item missing defaultRecipe & nutrition
+    await MasterMenuItem.updateOne(
+      { ean: '3' },
+      { $unset: { defaultRecipe: '' }, $set: { 'nutrition.caloriesKcal': null } }
+    );
+
+    const pbm = await MasterMenuItem.findOne({ ean: '27' }).lean();
+    const sabudana = await MasterMenuItem.findOne({ ean: '3' }).lean();
+    const r = await setupRestaurant('backfill-test');
+    const cats = await r.owner.get('/api/categories').expect(200);
+    const catId = cats.body.categories[0]._id;
+
+    // Create one linked MenuItem with null nutrition (should be backfilled) and one with custom nutrition (must be preserved)
+    const unseededItem = await MenuItem.create({
+      restaurantId: r.owner ? (await MenuItem.findById(r.menuItemId).lean())!.restaurantId : undefined,
+      categoryId: catId,
+      name: 'Sabudana Khichdi',
+      pricePaise: 11000,
+      masterItemId: sabudana!._id,
+      nutrition: { caloriesKcal: null }
+    });
+    const customItem = await MenuItem.create({
+      restaurantId: unseededItem.restaurantId,
+      categoryId: catId,
+      name: 'Custom PBM',
+      pricePaise: 32000,
+      masterItemId: pbm!._id,
+      nutrition: { caloriesKcal: 999, proteinG: 20, carbsG: 30, fatG: 40, fiberG: 5 }
+    });
+
+    await ensureStarterMasterCatalog();
+
+    // Verify 100% of prepared dishes have defaultRecipe, valid recipe-computed nutrition, and DB nutrition
+    const allPrepared = await MasterMenuItem.find({ ean: { $in: preparedEans } }).lean();
+    expect(allPrepared.length).toBe(preparedEans.length);
+    for (const item of allPrepared) {
+      expect(item.defaultRecipe?.ingredients?.length ?? 0).toBeGreaterThan(0);
+      const template = MASTER_RECIPE_DEFAULTS[item.ean];
+      expect(template).toBeDefined();
+      const recipeNut = computeStarterRecipeNutrition(template!);
+      expect(recipeNut.caloriesKcal).toBeGreaterThan(0);
+      expect(item.nutrition?.caloriesKcal).toBeGreaterThan(0);
+    }
+
+    // Verify linked MenuItem backfill & custom preservation
+    const refreshedUnseeded = await MenuItem.findById(unseededItem._id).lean();
+    expect(refreshedUnseeded?.nutrition?.caloriesKcal).toBeGreaterThan(0);
+    expect(refreshedUnseeded?.pricePaise).toBe(11000);
+
+    const refreshedCustom = await MenuItem.findById(customItem._id).lean();
+    expect(refreshedCustom?.nutrition?.caloriesKcal).toBe(999);
+    expect(refreshedCustom?.pricePaise).toBe(32000);
   });
 });

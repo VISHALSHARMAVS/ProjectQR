@@ -2,13 +2,18 @@ import { connectDatabase } from './config/database.js';
 import { MasterMenuItem } from './models/MasterMenuItem.js';
 import { STARTER_MASTER_CATALOG } from './data/masterCatalogData.js';
 import { ADDON_NUTRITION_DEFAULTS, MASTER_NUTRITION_DEFAULTS } from './data/masterNutritionDefaults.js';
-import { MASTER_RECIPE_DEFAULTS } from './data/masterRecipeDefaults.js';
+import { computeStarterRecipeNutrition, MASTER_RECIPE_DEFAULTS } from './data/masterRecipeDefaults.js';
+import { MenuItem } from './models/MenuItem.js';
 
 export async function seedMasterCatalog(): Promise<{ upserted: number; modified: number; total: number }> {
   const operations = STARTER_MASTER_CATALOG.map((item) => {
     const code = item.ean.toUpperCase();
-    const nut = MASTER_NUTRITION_DEFAULTS[code];
     const starterRecipe = MASTER_RECIPE_DEFAULTS[code];
+    const nut = MASTER_NUTRITION_DEFAULTS[code] ?? (
+      starterRecipe
+        ? { ...computeStarterRecipeNutrition(starterRecipe), servingLabel: '' }
+        : undefined
+    );
     const enrichedAddons = (item.defaultAddons ?? []).map((addon) => {
       const addonNut = ADDON_NUTRITION_DEFAULTS[addon.name.trim().toLowerCase()];
       return addonNut ? { ...addon, nutrition: addonNut } : addon;
@@ -84,12 +89,53 @@ export async function ensureStarterMasterCatalog(): Promise<void> {
       { ean: { $in: Object.keys(MASTER_RECIPE_DEFAULTS) }, 'defaultRecipe.ingredients.0': { $exists: false } }
     ]
   }));
-  if (existingCount > 0 && !hasLegacyPrefix && !missingNutrition) return;
-  if (hasLegacyPrefix) {
-    await MasterMenuItem.deleteMany({ ean: /^MS\d+/ });
+  if (existingCount === 0 || hasLegacyPrefix || missingNutrition) {
+    if (hasLegacyPrefix) {
+      await MasterMenuItem.deleteMany({ ean: /^MS\d+/ });
+    }
+    const stats = await seedMasterCatalog();
+    console.info(`Seeded starter Master Menu Catalog (${stats.total} items).`);
   }
-  const stats = await seedMasterCatalog();
-  console.info(`Seeded starter Master Menu Catalog (${stats.total} items).`);
+
+  // Backfill nutrition on linked restaurant MenuItems that have not customized nutrition yet
+  const unseededMenuItems = await MenuItem.find({
+    masterItemId: { $ne: null },
+    $or: [
+      { nutrition: { $exists: false } },
+      { 'nutrition.caloriesKcal': null },
+      { 'nutrition.caloriesKcal': { $exists: false } }
+    ]
+  })
+    .select('_id masterItemId')
+    .lean();
+
+  if (unseededMenuItems.length > 0) {
+    const masterIds = Array.from(
+      new Set(unseededMenuItems.map((m) => m.masterItemId?.toString()).filter((id): id is string => Boolean(id)))
+    );
+    const masters = await MasterMenuItem.find({
+      _id: { $in: masterIds },
+      'nutrition.caloriesKcal': { $ne: null }
+    })
+      .select('_id nutrition')
+      .lean();
+    const masterNutMap = new Map(masters.map((m) => [m._id.toString(), m.nutrition]));
+    const menuOps = unseededMenuItems
+      .map((item) => {
+        const masterNut = item.masterItemId ? masterNutMap.get(item.masterItemId.toString()) : undefined;
+        if (!masterNut || masterNut.caloriesKcal === null || masterNut.caloriesKcal === undefined) return null;
+        return {
+          updateOne: {
+            filter: { _id: item._id },
+            update: { $set: { nutrition: masterNut } }
+          }
+        };
+      })
+      .filter((op): op is NonNullable<typeof op> => op !== null);
+    if (menuOps.length > 0) {
+      await MenuItem.bulkWrite(menuOps);
+    }
+  }
 }
 
 // Run directly via `npm run seed:master`
