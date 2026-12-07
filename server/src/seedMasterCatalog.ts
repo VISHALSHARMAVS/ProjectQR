@@ -52,9 +52,10 @@ export async function seedMasterCatalog(): Promise<{ upserted: number; modified:
               fiberG: nut.fiberG
             } : { caloriesKcal: null, proteinG: null, carbsG: null, fatG: null, fiberG: null },
             suggestedPricePaise: item.suggestedPricePaise,
-          preparationMinutes: item.preparationMinutes ?? null,
-          cuisineTags: item.cuisineTags,
-          isPackagedGood: item.isPackagedGood,
+            preparationMinutes: item.preparationMinutes ?? null,
+            cuisineTags: item.cuisineTags,
+            isPackagedGood: item.isPackagedGood,
+            recordType: item.isPackagedGood ? 'PACKAGED_PRODUCT' : 'PREPARED_DISH',
           jainAvailable: Boolean(item.jainAvailable),
           defaultVariants: enrichedVariants,
           defaultAddons: enrichedAddons,

@@ -72,8 +72,16 @@ catalogIntelRouter.get('/search', requireStaff, lookupRateLimit, async (req, res
   const skip = (page - 1) * limit;
 
   const filter: Record<string, unknown> = { active: true, mergedIntoId: null };
-  if (recordType === 'PREPARED_DISH' || recordType === 'PACKAGED_PRODUCT') {
-    filter.recordType = recordType;
+  if (recordType === 'PREPARED_DISH') {
+    filter.$and = [
+      ...(Array.isArray(filter.$and) ? filter.$and : []),
+      { $or: [{ recordType: 'PREPARED_DISH' }, { recordType: { $exists: false }, isPackagedGood: false }, { recordType: null, isPackagedGood: false }] }
+    ];
+  } else if (recordType === 'PACKAGED_PRODUCT') {
+    filter.$and = [
+      ...(Array.isArray(filter.$and) ? filter.$and : []),
+      { $or: [{ recordType: 'PACKAGED_PRODUCT' }, { recordType: { $exists: false }, isPackagedGood: true }, { recordType: null, isPackagedGood: true }] }
+    ];
   }
   if (category && category !== 'ALL') {
     filter.defaultCategoryName = category;

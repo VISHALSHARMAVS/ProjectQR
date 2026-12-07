@@ -62,6 +62,7 @@ export default function CatalogIntelligencePage() {
   const [linkMenuId, setLinkMenuId] = useState('');
   const [correctionNote, setCorrectionNote] = useState('');
   const [actionMsg, setActionMsg] = useState('');
+  const [importingId, setImportingId] = useState<string | null>(null);
 
   // CSV state
   const [csvText, setCsvText] = useState('');
@@ -114,6 +115,20 @@ export default function CatalogIntelligencePage() {
       await queryClient.invalidateQueries({ queryKey: ['restaurant-menu'] });
     } catch (err) {
       setActionMsg(err instanceof ApiError ? err.message : 'Failed to unlink.');
+    }
+  };
+
+  const addToMenu = async (masterItemId: string) => {
+    setActionMsg('');
+    setImportingId(masterItemId);
+    try {
+      await api.post('/master-menu/import', { items: [{ masterItemId }] });
+      await queryClient.invalidateQueries({ queryKey: ['catalog-intel-search'] });
+      await queryClient.invalidateQueries({ queryKey: ['restaurant-menu'] });
+    } catch (err) {
+      setActionMsg(err instanceof ApiError ? err.message : 'Failed to add item to menu.');
+    } finally {
+      setImportingId(null);
     }
   };
 
@@ -226,13 +241,18 @@ export default function CatalogIntelligencePage() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
                 {searchQuery.data.items.map((item) => (
                   <div key={item._id} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <span className="pill gray" style={{ fontFamily: 'monospace', fontSize: 11 }}>
-                        {item.mesaFoodId || item.ean}
+                        {item.mesaFoodId || (item.recordType === 'PACKAGED_PRODUCT' ? `EAN ${item.ean}` : `ID #${item.ean}`)}
                       </span>
-                      <span className={`pill ${item.verificationStatus === 'VERIFIED' ? 'green' : 'amber'}`} style={{ fontSize: 11 }}>
-                        {item.verificationStatus || 'VERIFIED'}
-                      </span>
+                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        {item.linkedMenuItemId && (
+                          <span className="pill green" style={{ fontSize: 10 }}>In Menu</span>
+                        )}
+                        <span className={`pill ${item.verificationStatus === 'VERIFIED' ? 'green' : 'amber'}`} style={{ fontSize: 10 }}>
+                          {item.verificationStatus || 'VERIFIED'}
+                        </span>
+                      </div>
                     </div>
                     <div>
                       <strong style={{ fontSize: 15 }}>{item.displayName}</strong>
@@ -240,15 +260,31 @@ export default function CatalogIntelligencePage() {
                         <span className="muted" style={{ fontSize: 11, marginLeft: 6 }}>(fallback)</span>
                       )}
                       <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                        {item.defaultCategoryName} · {item.dietary}
+                        {item.defaultCategoryName} · {item.dietary} · ₹{Math.round((item.suggestedPricePaise || 0) / 100)}
                       </div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 6 }}>
-                      <span className="muted" style={{ fontSize: 11 }}>Rev #{item.revision ?? 1}</span>
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {item.recordType === 'PACKAGED_PRODUCT' ? 'Packaged' : 'Dish'} · Rev #{item.revision ?? 1}
+                      </span>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        {item.linkedMenuItemId && (
-                          <button type="button" className="btn ghost small" onClick={() => void unlinkMenu(item.linkedMenuItemId!)}>
+                        {item.linkedMenuItemId ? (
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            title="Disconnect this master record from your restaurant menu item without deleting your item"
+                            onClick={() => void unlinkMenu(item.linkedMenuItemId!)}
+                          >
                             Unlink
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn small"
+                            disabled={importingId === item._id}
+                            onClick={() => void addToMenu(item._id)}
+                          >
+                            {importingId === item._id ? 'Adding…' : '+ Add'}
                           </button>
                         )}
                         <button type="button" className="btn secondary small" onClick={() => { setSelectedFoodId(item._id); setActionMsg(''); }}>
