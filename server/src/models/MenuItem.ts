@@ -63,7 +63,10 @@ const menuItemSchema = new Schema({
   prepSampleCount: { type: Number, min: 0, default: 0 },
   displayOrder: { type: Number, min: 0, default: 0 },
   isBestseller: { type: Boolean, default: false },
-  isChefSpecial: { type: Boolean, default: false }
+  isChefSpecial: { type: Boolean, default: false },
+  masterRevisionAdopted: { type: Number, default: null },
+  overriddenFields: { type: [String], default: [] },
+  catalogLinkStatus: { type: String, enum: ['LINKED', 'CUSTOM', 'UNLINKED'], default: 'CUSTOM' }
 }, { timestamps: true });
 menuItemSchema.index({ restaurantId: 1, categoryId: 1, available: 1, displayOrder: 1 });
 menuItemSchema.index({ restaurantId: 1, ean: 1 });
@@ -106,5 +109,8 @@ export interface MenuItemDoc {
   displayOrder: number;
   isBestseller?: boolean;
   isChefSpecial?: boolean;
+  masterRevisionAdopted?: number | null;
+  overriddenFields?: string[];
+  catalogLinkStatus?: 'LINKED' | 'CUSTOM' | 'UNLINKED';
 }
 export const MenuItem = model('MenuItem', menuItemSchema);

@@ -102,6 +102,8 @@ const navSections = [
     title: 'Catalog & Tables',
     items: [
       { to: '/dashboard/menu', label: 'Menu Items', icon: <MenuIcon /> },
+      { to: '/dashboard/catalog', label: 'Catalog & GTIN', icon: <CategoriesIcon /> },
+      { to: '/dashboard/recipes', label: 'Recipes & Stock', icon: <KitchenIcon /> },
       { to: '/dashboard/categories', label: 'Categories', icon: <CategoriesIcon /> },
       { to: '/dashboard/tables', label: 'Tables & QR', icon: <TablesIcon /> }
     ]
@@ -245,6 +247,8 @@ export default function DashboardLayout() {
     if (to === '/dashboard/day-close') return Boolean(perms?.canCloseRegister || perms?.canViewFinancials);
     if (to === '/dashboard/reviews') return Boolean(perms?.canManageReviews);
     if (to === '/dashboard/menu') return Boolean(perms?.canEditMenu || perms?.canManageStock);
+    if (to === '/dashboard/catalog') return Boolean(perms?.canEditMenu);
+    if (to === '/dashboard/recipes') return Boolean(perms?.canEditMenu || perms?.canManageStock);
     if (to === '/dashboard/categories') return Boolean(perms?.canEditMenu);
     if (to === '/dashboard/tables') return Boolean(perms?.canEditMenu || perms?.canSettleBills);
     return true;

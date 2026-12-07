@@ -16,6 +16,7 @@ import { decrementOrderStock, rollbackOrderStock } from '../utils/stockControl.j
 import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
 import { estimateOrderEtaRange, recordCompletedPrepTime } from '../utils/prepTimeLearner.js';
 import { recordOrderPairings } from '../utils/cartUpsellLearner.js';
+import { deductRecipeInventoryForOrder } from '../utils/recipeEngine.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { queueCursorFilter, queuePage } from '../utils/queuePagination.js';
@@ -305,6 +306,11 @@ customerOrders.post('/', async (req, res) => {
     }))
   );
   void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
+  void deductRecipeInventoryForOrder({
+    restaurantId,
+    orderId: order._id,
+    items: snapshotItems.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity }))
+  });
 
   if (claimedCartId && checkoutClaimKey && claimedGeneration !== null) {
     await TableCart.updateOne(
@@ -573,6 +579,11 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     }))
   );
   void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
+  void deductRecipeInventoryForOrder({
+    restaurantId,
+    orderId: order._id,
+    items: snapshotItems.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity }))
+  });
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   orderSocket?.to(`tab:${table._id}:main`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
