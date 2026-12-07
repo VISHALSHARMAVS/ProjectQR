@@ -2,11 +2,13 @@ import { connectDatabase } from './config/database.js';
 import { MasterMenuItem } from './models/MasterMenuItem.js';
 import { STARTER_MASTER_CATALOG } from './data/masterCatalogData.js';
 import { ADDON_NUTRITION_DEFAULTS, MASTER_NUTRITION_DEFAULTS } from './data/masterNutritionDefaults.js';
+import { MASTER_RECIPE_DEFAULTS } from './data/masterRecipeDefaults.js';
 
 export async function seedMasterCatalog(): Promise<{ upserted: number; modified: number; total: number }> {
   const operations = STARTER_MASTER_CATALOG.map((item) => {
     const code = item.ean.toUpperCase();
     const nut = MASTER_NUTRITION_DEFAULTS[code];
+    const starterRecipe = MASTER_RECIPE_DEFAULTS[code];
     const enrichedAddons = (item.defaultAddons ?? []).map((addon) => {
       const addonNut = ADDON_NUTRITION_DEFAULTS[addon.name.trim().toLowerCase()];
       return addonNut ? { ...addon, nutrition: addonNut } : addon;
@@ -55,6 +57,7 @@ export async function seedMasterCatalog(): Promise<{ upserted: number; modified:
             hi: { name: item.translations?.hi?.name ?? '', description: item.translations?.hi?.description ?? '' },
             mr: { name: item.translations?.mr?.name ?? '', description: item.translations?.mr?.description ?? '' }
           },
+          ...(starterRecipe ? { defaultRecipe: starterRecipe } : {}),
             active: true
           }
         },
@@ -77,7 +80,8 @@ export async function ensureStarterMasterCatalog(): Promise<void> {
   const missingNutrition = existingCount > 0 && Boolean(await MasterMenuItem.exists({
     $or: [
       { 'nutrition.caloriesKcal': null },
-      { 'defaultAddons.0': { $exists: true }, 'defaultAddons.0.nutrition': { $exists: false } }
+      { 'defaultAddons.0': { $exists: true }, 'defaultAddons.0.nutrition': { $exists: false } },
+      { ean: { $in: Object.keys(MASTER_RECIPE_DEFAULTS) }, 'defaultRecipe.ingredients.0': { $exists: false } }
     ]
   }));
   if (existingCount > 0 && !hasLegacyPrefix && !missingNutrition) return;

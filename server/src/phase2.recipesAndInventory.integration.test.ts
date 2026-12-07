@@ -12,6 +12,8 @@ let app: import('./app.js').ProjectQrApplication | undefined;
 let uploadDirectory: string | undefined;
 
 let MenuItem: typeof import('./models/MenuItem.js').MenuItem;
+let MasterMenuItem: typeof import('./models/MasterMenuItem.js').MasterMenuItem;
+let seedMasterCatalog: typeof import('./seedMasterCatalog.js').seedMasterCatalog;
 
 function agent() {
   return supertest.agent(app!.httpServer);
@@ -53,6 +55,8 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     const { connectDatabase } = await import('./config/database.js');
     const { createApplication } = await import('./app.js');
     ({ MenuItem } = await import('./models/MenuItem.js'));
+    ({ MasterMenuItem } = await import('./models/MasterMenuItem.js'));
+    ({ seedMasterCatalog } = await import('./seedMasterCatalog.js'));
 
     await connectDatabase();
     app = createApplication(new session.MemoryStore());
@@ -141,5 +145,28 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     expect(ledger.body.entries.some((e: { type: string; deltaBaseQty: number }) =>
       e.type === 'ORDER_CONSUMPTION' && e.deltaBaseQty === -440
     )).toBe(true);
+  });
+
+  it('adopts a Master Menu starter recipe in 1 click and auto-creates missing kitchen ingredients', async () => {
+    await seedMasterCatalog();
+    const pbm = await MasterMenuItem.findOne({ ean: '27' }).lean();
+    expect(pbm?.defaultRecipe?.ingredients?.length).toBeGreaterThan(0);
+
+    const r1 = await setupRestaurant('starter-adopt');
+    const imported = await r1.owner.post('/api/master-menu/import').send({
+      items: [{ masterItemId: String(pbm!._id), pricePaise: 28000 }]
+    }).expect(201);
+    expect(imported.body.importedCount).toBe(1);
+
+    const menuRes = await r1.owner.get('/api/menu').expect(200);
+    const pbmMenu = (menuRes.body.items as { _id: string; name: string }[]).find((i) => i.name === 'Paneer Butter Masala')!;
+
+    const readBefore = await r1.owner.get(`/api/recipes/menu/${pbmMenu._id}`).expect(200);
+    expect(readBefore.body.masterStarterRecipe?.ingredients?.length).toBeGreaterThan(0);
+
+    const adopted = await r1.owner.post(`/api/recipes/menu/${pbmMenu._id}/adopt-starter`).send({}).expect(200);
+    expect(adopted.body.createdIngredientsCount).toBeGreaterThanOrEqual(5);
+    expect(adopted.body.recipe.nutritionSource).toBe('STANDARD_ESTIMATE');
+    expect(adopted.body.costing.computedCostPaise).toBeGreaterThan(0);
   });
 });

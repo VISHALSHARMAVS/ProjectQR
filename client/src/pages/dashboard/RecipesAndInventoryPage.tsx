@@ -62,6 +62,7 @@ export default function RecipesAndInventoryPage() {
   const [instructions, setInstructions] = useState('');
   const [syncNutrition, setSyncNutrition] = useState(true);
   const [lines, setLines] = useState<{ restaurantIngredientId: string; quantity: string; unit: 'g' | 'kg' | 'ml' | 'l' | 'pcs'; wastagePercent: string }[]>([]);
+  const [hasStarterRecipe, setHasStarterRecipe] = useState(false);
 
   const ingredientsQuery = useQuery({
     queryKey: ['recipes-ingredients'],
@@ -126,6 +127,62 @@ export default function RecipesAndInventoryPage() {
       await queryClient.invalidateQueries({ queryKey: ['recipes-ledger'] });
     } catch (err) {
       setErrMsg(err instanceof ApiError ? err.message : 'Stock update failed.');
+    }
+  };
+
+  const loadMenuRecipe = async (menuId: string) => {
+    setSelectedMenuId(menuId);
+    setHasStarterRecipe(false);
+    if (!menuId) {
+      setLines([]);
+      setInstructions('');
+      setYieldServings('1');
+      return;
+    }
+    try {
+      const res = await api.get<{
+        recipe: {
+          yieldServings: number;
+          instructions: string;
+          ingredients: { restaurantIngredientId: string; quantity: number; unit: 'g' | 'kg' | 'ml' | 'l' | 'pcs'; wastagePercent: number }[];
+        } | null;
+        masterStarterRecipe: { ingredients: unknown[] } | null;
+      }>(`/recipes/menu/${encodeURIComponent(menuId)}`);
+      setHasStarterRecipe(Boolean(res.masterStarterRecipe));
+      if (res.recipe) {
+        setYieldServings(String(res.recipe.yieldServings || 1));
+        setInstructions(res.recipe.instructions || '');
+        setLines(res.recipe.ingredients.map((l) => ({
+          restaurantIngredientId: String(l.restaurantIngredientId),
+          quantity: String(l.quantity),
+          unit: l.unit,
+          wastagePercent: String(l.wastagePercent ?? 0)
+        })));
+      } else {
+        setYieldServings('1');
+        setInstructions('');
+        setLines([]);
+      }
+    } catch {
+      setLines([]);
+    }
+  };
+
+  const adoptStarterRecipe = async () => {
+    if (!selectedMenuId) return;
+    setMsg('');
+    setErrMsg('');
+    try {
+      const res = await api.post<{
+        createdIngredientsCount: number;
+        costing: { computedCostPaise: number; foodCostPercent: number };
+      }>(`/recipes/menu/${encodeURIComponent(selectedMenuId)}/adopt-starter`, {});
+      setMsg(`Loaded Master starter recipe (${res.createdIngredientsCount} new ingredient(s) added). Adjust local prices/quantities anytime. Estimated cost: ${money(res.costing.computedCostPaise)} (${res.costing.foodCostPercent}%).`);
+      await queryClient.invalidateQueries({ queryKey: ['recipes-ingredients'] });
+      await queryClient.invalidateQueries({ queryKey: ['recipes-costing'] });
+      await loadMenuRecipe(selectedMenuId);
+    } catch (err) {
+      setErrMsg(err instanceof ApiError ? err.message : 'Could not load starter recipe.');
     }
   };
 
@@ -253,7 +310,7 @@ export default function RecipesAndInventoryPage() {
           <form onSubmit={(e) => void saveRecipe(e)} className="card" style={{ padding: 16 }}>
             <h3 style={{ margin: '0 0 10px' }}>Edit Dish Recipe &amp; Prep Method</h3>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8, marginBottom: 10 }}>
-              <select className="select" required value={selectedMenuId} onChange={(e) => setSelectedMenuId(e.target.value)}>
+              <select className="select" required value={selectedMenuId} onChange={(e) => void loadMenuRecipe(e.target.value)}>
                 <option value="">Select dish…</option>
                 {(menuQuery.data?.items || []).map((m) => (
                   <option key={m._id} value={m._id}>{m.name} ({money(m.pricePaise)})</option>
@@ -261,6 +318,17 @@ export default function RecipesAndInventoryPage() {
               </select>
               <input className="input" type="number" step="0.5" min="0.5" placeholder="Yield servings" value={yieldServings} onChange={(e) => setYieldServings(e.target.value)} />
             </div>
+
+            {hasStarterRecipe && (
+              <div className="notice" style={{ marginBottom: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 12 }}>
+                  <strong>Standard Starter Recipe available</strong> from Master Menu — load it in 1 click, then adjust quantities &amp; local prices.
+                </span>
+                <button type="button" className="btn secondary small" onClick={() => void adoptStarterRecipe()}>
+                  Load Starter Recipe
+                </button>
+              </div>
+            )}
 
             {lines.map((line, idx) => (
               <div key={idx} style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>

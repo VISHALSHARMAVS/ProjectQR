@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requirePermission, requireStaff } from '../middleware/auth.js';
+import { MasterMenuItem } from '../models/MasterMenuItem.js';
 import { MenuItem } from '../models/MenuItem.js';
 import {
   IngredientStockLedger,
@@ -153,11 +154,113 @@ recipesRouter.get('/ledger', async (req, res) => {
 recipesRouter.get('/menu/:menuItemId', async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.menuItemId).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item ID.');
   const [menuItem, recipe] = await Promise.all([
-    MenuItem.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.menuItemId })).select('name pricePaise nutrition').lean(),
+    MenuItem.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.menuItemId })).select('name pricePaise nutrition masterItemId').lean(),
     Recipe.findOne(tenantFilter(req.staff!.restaurantId, { menuItemId: req.params.menuItemId })).lean()
   ]);
   if (!menuItem) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
-  res.json({ menuItem, recipe });
+  const master = menuItem.masterItemId
+    ? await MasterMenuItem.findById(menuItem.masterItemId).select('defaultRecipe').lean()
+    : null;
+  const masterStarterRecipe = master?.defaultRecipe?.ingredients?.length ? master.defaultRecipe : null;
+  res.json({ menuItem, recipe, masterStarterRecipe });
+});
+
+recipesRouter.post('/menu/:menuItemId/adopt-starter', requirePermission('canEditMenu'), async (req, res) => {
+  if (!objectIdSchema.safeParse(req.params.menuItemId).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item ID.');
+  const restaurantId = req.staff!.restaurantId;
+  const menuItem = await MenuItem.findOne(tenantFilter(restaurantId, { _id: req.params.menuItemId })).lean();
+  if (!menuItem) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
+  if (!menuItem.masterItemId) {
+    throw new AppError(400, 'NOT_LINKED', 'Link this dish to a Master Menu item first to adopt a starter recipe.');
+  }
+  const master = await MasterMenuItem.findById(menuItem.masterItemId).select('defaultRecipe name').lean();
+  const starter = master?.defaultRecipe;
+  if (!starter || !starter.ingredients?.length) {
+    throw new AppError(404, 'STARTER_RECIPE_NOT_FOUND', 'No standard starter recipe is available for this Master dish yet.');
+  }
+
+  let createdIngredientsCount = 0;
+  const ingMap = new Map<string, RestaurantIngredientDoc>();
+  const normalizedLines: {
+    restaurantIngredientId: import('mongoose').Types.ObjectId;
+    name: string;
+    quantity: number;
+    unit: (typeof ingredientUnits)[number];
+    baseQty: number;
+    wastagePercent: number;
+  }[] = [];
+
+  for (const sIng of starter.ingredients) {
+    const cleanName = sanitizePlainText(sIng.ingredientName);
+    const norm = normalizeFoodName(cleanName);
+    let localIng = await RestaurantIngredient.findOne(tenantFilter(restaurantId, { normalizedName: norm })).lean() as unknown as RestaurantIngredientDoc | null;
+    if (!localIng) {
+      const created = await RestaurantIngredient.create({
+        restaurantId,
+        name: cleanName,
+        normalizedName: norm,
+        baseUnit: sIng.baseUnit || 'g',
+        currentStockQty: 0,
+        lowStockThresholdQty: 0,
+        costPerBaseUnitPaise: sIng.suggestedCostPerBaseUnitPaise || 0,
+        nutritionPer100: sIng.nutritionPer100 ?? {}
+      });
+      localIng = created.toObject() as unknown as RestaurantIngredientDoc;
+      createdIngredientsCount++;
+    }
+    ingMap.set(String(localIng._id), localIng);
+    normalizedLines.push({
+      restaurantIngredientId: localIng._id,
+      name: localIng.name,
+      quantity: sIng.quantity,
+      unit: sIng.unit,
+      baseQty: convertToBaseQty(sIng.quantity, sIng.unit),
+      wastagePercent: sIng.wastagePercent ?? 0
+    });
+  }
+
+  const metrics = computeRecipeMetrics(
+    normalizedLines.map((l) => ({
+      restaurantIngredientId: String(l.restaurantIngredientId),
+      baseQty: l.baseQty,
+      wastagePercent: l.wastagePercent
+    })),
+    ingMap,
+    starter.yieldServings || 1
+  );
+
+  const existing = await Recipe.findOne(tenantFilter(restaurantId, { menuItemId: menuItem._id })).lean();
+  const recipe = await Recipe.findOneAndUpdate(
+    tenantFilter(restaurantId, { menuItemId: menuItem._id }),
+    {
+      $set: {
+        yieldServings: starter.yieldServings || 1,
+        instructions: sanitizePlainText(starter.instructions || ''),
+        ingredients: normalizedLines,
+        computedCostPaise: metrics.computedCostPaise,
+        computedNutritionPerServing: metrics.computedNutritionPerServing,
+        nutritionSource: 'STANDARD_ESTIMATE',
+        updatedByUserId: req.staff!.id,
+        version: (existing?.version ?? 0) + 1
+      }
+    },
+    { upsert: true, returnDocument: 'after' }
+  ).lean();
+
+  const foodCostPercent = menuItem.pricePaise > 0
+    ? Math.round((metrics.computedCostPaise / menuItem.pricePaise) * 1000) / 10
+    : 0;
+
+  res.json({
+    recipe,
+    createdIngredientsCount,
+    costing: {
+      sellingPricePaise: menuItem.pricePaise,
+      computedCostPaise: metrics.computedCostPaise,
+      grossMarginPaise: menuItem.pricePaise - metrics.computedCostPaise,
+      foodCostPercent
+    }
+  });
 });
 
 const upsertRecipeSchema = z.object({

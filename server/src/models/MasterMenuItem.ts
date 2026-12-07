@@ -62,6 +62,25 @@ const masterMenuItemSchema = new Schema({
   popularityScore: { type: Number, default: 0, min: 0, index: true },
   imageUrl: { type: String, trim: true, maxlength: 2048, default: '' },
   ingredientIds: { type: [Schema.Types.ObjectId], ref: 'MasterIngredient', default: [] },
+  defaultRecipe: {
+    type: new Schema({
+      yieldServings: { type: Number, min: 0.1, max: 100, default: 1 },
+      instructions: { type: String, trim: true, maxlength: 2000, default: '' },
+      ingredients: {
+        type: [new Schema({
+          ingredientName: { type: String, required: true, trim: true, maxlength: 120 },
+          baseUnit: { type: String, enum: ['g', 'ml', 'pcs'], default: 'g' },
+          quantity: { type: Number, required: true, min: 0.01, max: 100000 },
+          unit: { type: String, enum: ['g', 'kg', 'ml', 'l', 'pcs'], default: 'g' },
+          wastagePercent: { type: Number, min: 0, max: 80, default: 0 },
+          suggestedCostPerBaseUnitPaise: { type: Number, min: 0, default: 0 },
+          nutritionPer100: { type: masterNutritionSchema, default: undefined }
+        }, { _id: false })],
+        default: []
+      }
+    }, { _id: false }),
+    default: undefined
+  },
   verificationStatus: {
     type: String,
     enum: ['VERIFIED', 'PROVISIONAL', 'RESTAURANT_SUBMITTED', 'IMPORTED', 'DEPRECATED', 'REJECTED'],
@@ -141,6 +160,25 @@ export interface MasterMenuItemDoc {
   popularityScore?: number;
   imageUrl: string;
   ingredientIds?: Types.ObjectId[];
+  defaultRecipe?: {
+    yieldServings: number;
+    instructions: string;
+    ingredients: {
+      ingredientName: string;
+      baseUnit: 'g' | 'ml' | 'pcs';
+      quantity: number;
+      unit: 'g' | 'kg' | 'ml' | 'l' | 'pcs';
+      wastagePercent: number;
+      suggestedCostPerBaseUnitPaise: number;
+      nutritionPer100?: {
+        caloriesKcal?: number | null;
+        proteinG?: number | null;
+        carbsG?: number | null;
+        fatG?: number | null;
+        fiberG?: number | null;
+      };
+    }[];
+  };
   verificationStatus?: 'VERIFIED' | 'PROVISIONAL' | 'RESTAURANT_SUBMITTED' | 'IMPORTED' | 'DEPRECATED' | 'REJECTED';
   revision?: number;
   mergedIntoId?: Types.ObjectId | null;
