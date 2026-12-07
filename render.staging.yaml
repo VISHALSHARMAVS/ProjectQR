@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: trymesa-staging
+    runtime: node
+    region: singapore
+    plan: free
+    branch: release/gate0-rc1
+    autoDeploy: false
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm run start -w server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: MONGODB_URI
+        sync: false # Dedicated staging Atlas DB (e.g. /mesa_staging) with restricted readWrite user
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: OTP_SECRET
+        generateValue: true
+      - key: PAYMENT_CREDENTIALS_KEY
+        generateValue: true
+      - key: OTP_MODE
+        value: mock
+      - key: EMAIL_MODE
+        value: resend # Required by server/src/config/env.ts when NODE_ENV=production; use sandbox/test sender
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: CLIENT_ORIGIN
+        value: https://trymesa-staging.onrender.com
+      - key: PUBLIC_APP_URL
+        value: https://trymesa-staging.onrender.com
+      - key: UPLOAD_DIR
+        value: /opt/render/project/src/server/uploads
