@@ -18,6 +18,7 @@ import { requestLogger } from './middleware/requestLogger.js';
 import authRouter from './routes/auth.js';
 import { categoryRouter, menuRouter } from './routes/catalog.js';
 import { catalogIntelRouter } from './routes/catalogIntelligence.js';
+import { connectRouter } from './routes/livingAndPos.js';
 import { masterMenuRouter } from './routes/masterMenu.js';
 import { recipesRouter } from './routes/recipes.js';
 import { customerRouter, publicRouter } from './routes/customer.js';
@@ -194,6 +195,7 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
   app.use('/api/master-menu', masterMenuRouter);
   app.use('/api/catalog-intel', catalogIntelRouter);
   app.use('/api/recipes', recipesRouter);
+  app.use('/api/connect', connectRouter);
   app.use('/api/tables', tablesRouter);
   app.use('/api/restaurant', restaurantRouter);
   app.use('/api/restaurant/reviews', restaurantReviewRouter);
