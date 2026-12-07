@@ -113,6 +113,7 @@ const navSections = [
     items: [
       { to: '/dashboard/overview', label: 'Overview', icon: <OverviewIcon /> },
       { to: '/dashboard/day-close', label: 'Day Close / Register', icon: <DayCloseIcon /> },
+      { to: '/dashboard/connect', label: 'POS Connect', icon: <SettingsIcon /> },
       { to: '/dashboard/settings', label: 'Settings', icon: <SettingsIcon /> }
     ]
   }
@@ -242,7 +243,7 @@ export default function DashboardLayout() {
       return false;
     }
     // Manager / Staff: gate strictly on effective permissions
-    if (to === '/dashboard/settings') return false;
+    if (to === '/dashboard/settings' || to === '/dashboard/connect') return false;
     if (to === '/dashboard/overview') return Boolean(perms?.canViewFinancials);
     if (to === '/dashboard/day-close') return Boolean(perms?.canCloseRegister || perms?.canViewFinancials);
     if (to === '/dashboard/reviews') return Boolean(perms?.canManageReviews);

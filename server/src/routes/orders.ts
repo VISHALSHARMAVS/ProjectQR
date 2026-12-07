@@ -17,6 +17,7 @@ import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
 import { estimateOrderEtaRange, recordCompletedPrepTime } from '../utils/prepTimeLearner.js';
 import { recordOrderPairings } from '../utils/cartUpsellLearner.js';
 import { deductRecipeInventoryForOrder } from '../utils/recipeEngine.js';
+import { enqueuePosEvent } from '../utils/posConnect.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { queueCursorFilter, queuePage } from '../utils/queuePagination.js';
@@ -298,6 +299,12 @@ customerOrders.post('/', async (req, res) => {
   const savedAfter = performance.now() - startedAt;
   const response = serializeOrder(order as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) });
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
+  void enqueuePosEvent({
+    restaurantId,
+    eventType: 'order.created',
+    eventId: `order.created:${order.id}`,
+    payload: response as unknown as Record<string, unknown>
+  });
   const publishedAfter = performance.now() - startedAt;
   void recordMasterOrders(
     parsed.data.items.map((requested) => ({
@@ -586,6 +593,12 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
   });
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
+  void enqueuePosEvent({
+    restaurantId,
+    eventType: 'order.created',
+    eventId: `order.created:${order.id}`,
+    payload: response as unknown as Record<string, unknown>
+  });
   orderSocket?.to(`tab:${table._id}:main`).emit('order:status', { id: order.id, orderNumber: order.orderNumber, status: order.status, updatedAt: order.updatedAt });
 
   res.status(201).json({ order: response });
@@ -720,6 +733,12 @@ export async function settleOrderRecord(params: {
   const response = serializeOrder(updated, { label: table?.label ?? 'Table', needsClearing: Boolean(table?.needsClearing) });
 
   orderSocket?.to(`restaurant:${params.restaurantId}`).emit('order:settled', response);
+  void enqueuePosEvent({
+    restaurantId: params.restaurantId,
+    eventType: 'order.settled',
+    eventId: `order.settled:${response.id}`,
+    payload: response as unknown as Record<string, unknown>
+  });
   orderSocket?.to(`restaurant:${params.restaurantId}`).emit('order:status', {
     id: response.id,
     orderNumber: response.orderNumber,

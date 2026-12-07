@@ -16,6 +16,7 @@ const FloorMapPage = lazy(() => import('./pages/dashboard/FloorMapPage'));
 const MenuPage = lazy(() => import('./pages/dashboard/MenuPage'));
 const CatalogIntelligencePage = lazy(() => import('./pages/dashboard/CatalogIntelligencePage'));
 const RecipesAndInventoryPage = lazy(() => import('./pages/dashboard/RecipesAndInventoryPage'));
+const PosConnectPage = lazy(() => import('./pages/dashboard/PosConnectPage'));
 const CategoriesPage = lazy(() => import('./pages/dashboard/CategoriesPage'));
 const TablesPage = lazy(() => import('./pages/dashboard/TablesPage'));
 const OrdersPage = lazy(() => import('./pages/dashboard/OrdersPage'));
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="kitchen" element={<OrdersPage kitchen />} />
         <Route path="day-close" element={<ManagementOnly><DayClosePage /></ManagementOnly>} />
         <Route path="reviews" element={<ManagementOnly><ReviewsPage /></ManagementOnly>} />
+        <Route path="connect" element={<OwnerOnly><PosConnectPage /></OwnerOnly>} />
         <Route path="settings" element={<OwnerOnly><SettingsPage /></OwnerOnly>} />
       </Route>
     </Route>
