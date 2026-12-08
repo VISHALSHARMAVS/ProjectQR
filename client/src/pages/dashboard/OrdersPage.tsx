@@ -68,7 +68,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
   const [punchOrderOpen, setPunchOrderOpen] = useState(false);
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [filter, setFilter] = useState('ACTIVE');
-  const [now, setNow] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const [rejectionOrder, setRejectionOrder] = useState<OrderRecord | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [settlingOrder, setSettlingOrder] = useState<OrderRecord | null>(null);
@@ -420,7 +420,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
         </div>
         <div style={{ display: 'grid', gap: 8 }}>
           {requests.map((req) => (
-            <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 12px', background: 'white', borderRadius: 8, border: '1px solid var(--line)' }}>
+            <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 12px', background: 'var(--paper)', borderRadius: 8, border: '1px solid var(--line)' }}>
               <div>
                 <strong>{formatTableLabel(req.tableLabel)}</strong>: <span style={{ fontWeight: 650 }}>{req.type === 'WATER' ? '💧 Drinking Water' : req.type === 'CUTLERY' ? '🍴 Extra Plates / Cutlery' : req.type === 'BILL' ? '🧾 Request Bill' : '🙋 Call Waiter'}</span>
                 {req.notes && <small className="muted" style={{ display: 'block', marginTop: 2 }}>Note: {req.notes}</small>}
@@ -448,7 +448,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
       const action = next[order.status];
       const isActiveStatus = ['NEW', 'ACCEPTED', 'PREPARING'].includes(order.status);
       const currentTime = now;
-      const elapsedMinutes = Math.floor((currentTime - new Date(order.createdAt).getTime()) / 60_000);
+      const elapsedMinutes = Math.max(0, Math.floor((currentTime - new Date(order.createdAt).getTime()) / 60_000));
 
       let urgencyClass = '';
       let urgencyBadge = null;

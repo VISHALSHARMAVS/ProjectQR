@@ -118,7 +118,12 @@ function safeEqual(left: string, right: string): boolean {
 }
 
 function regenerateSession(req: Express.Request): Promise<void> {
-  return new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+  const preservedStaffUserId = req.session.userId;
+  return new Promise((resolve, reject) => req.session.regenerate((error) => {
+    if (error) return reject(error);
+    if (preservedStaffUserId) req.session.userId = preservedStaffUserId;
+    resolve();
+  }));
 }
 
 async function resolveActiveTable(token: string) {

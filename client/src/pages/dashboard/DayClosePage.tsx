@@ -209,23 +209,23 @@ export default function DayClosePage() {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10, marginBottom: 14, fontSize: 13 }}>
-          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
             <div className="muted" style={{ fontSize: 11 }}>Opening Float</div>
             <strong>{money(report.cashDrawer?.openingFloatPaise ?? 0)}</strong>
           </div>
-          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
             <div className="muted" style={{ fontSize: 11 }}>+ Cash Sales</div>
             <strong>{money(report.tenders.cashPaise)}</strong>
           </div>
-          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
             <div className="muted" style={{ fontSize: 11 }}>+ Pay-Ins</div>
             <strong>{money(report.cashDrawer?.payInPaise ?? 0)}</strong>
           </div>
-          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
             <div className="muted" style={{ fontSize: 11 }}>- Pay-Outs</div>
             <strong style={{ color: '#b91c1c' }}>{money(report.cashDrawer?.payOutPaise ?? 0)}</strong>
           </div>
-          <div style={{ padding: 10, borderRadius: 8, background: 'var(--bg-soft, #f8fafc)' }}>
+          <div style={{ padding: 10, borderRadius: 8, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
             <div className="muted" style={{ fontSize: 11 }}>- Safe Drops</div>
             <strong>{money(report.cashDrawer?.safeDropPaise ?? 0)}</strong>
           </div>
