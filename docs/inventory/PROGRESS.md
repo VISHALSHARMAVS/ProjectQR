@@ -33,3 +33,6 @@ The zero-stock Paneer Tikka test initially found no operational alert. It now fi
 
 ## Live menu updates
 Alerts landed in 9ad5022. Purchase calculation and controls landed in 2cf1955 and 2900109. The Socket.io integration test timed out before implementation. It now passes for authenticated staff and customer sockets, without sending any ingredient payload or event to another restaurant. Reconnect invalidates menu queries. Burst updates are grouped over 200 ms.
+
+## Dashboard consistency
+Live invalidation and shared regression tests landed in 4c73b09. The recipe dashboard test failed on the missing mode field. After switching to the same availability function as the menu, all ten recipe and mode tests passed, including 25 possible portions capped at 3 and manual pause. A transient suite failure called the removed async helper. Its replacement checks repeated recovery against recorded balances.

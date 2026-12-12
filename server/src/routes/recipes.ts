@@ -1,3 +1,5 @@
+import { Restaurant } from '../models/Restaurant.js';
+import { dishAvailability } from '../services/menuAvailability.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requirePermission, requireStaff } from '../middleware/auth.js';
@@ -187,10 +189,11 @@ recipesRouter.patch('/ingredients/:id/threshold',requirePermission('canManageSto
 
 recipesRouter.get('/inventory-intelligence',async(req,res)=>{
   const restaurantId=req.staff!.restaurantId;
-  const [ingredients,recipes,menu,usage]=await Promise.all([
+  const [restaurant, ingredients, recipes, menu, usage] = await Promise.all([
+    Restaurant.findById(restaurantId).select('inventoryMode').lean(),
     RestaurantIngredient.find(tenantFilter(restaurantId,{active:true})).sort({name:1}).lean(),
     Recipe.find(tenantFilter(restaurantId)).lean(),
-    MenuItem.find(tenantFilter(restaurantId)).select('_id name pricePaise available').lean(),
+    MenuItem.find(tenantFilter(restaurantId)).select('_id name pricePaise available dailyStock').lean(),
     IngredientStockLedger.aggregate<{_id:import('mongoose').Types.ObjectId;used:number}>([
       {$match:{restaurantId,createdAt:{$gte:new Date(Date.now()-30*86400000)},type:{$in:['ORDER_CONSUMPTION','ORDER_ROLLBACK']}}},
       {$group:{_id:'$restaurantIngredientId',used:{$sum:{$multiply:['$deltaBaseQty',-1]}}}}
@@ -209,14 +212,14 @@ recipesRouter.get('/inventory-intelligence',async(req,res)=>{
   const dishes=menu.map(m=>{
     const recipe=recipeMap.get(String(m._id));
     const capacity=recipe?recipeCapacity(recipe.ingredients,recipe.yieldServings,inventory):{possibleServings:null,limitingIngredients:[]};
-    return {menuItemId:String(m._id),name:m.name,available:m.available,...capacity};
+    return { menuItemId: String(m._id), name: m.name, ...dishAvailability(m, capacity, restaurant?.inventoryMode) };
   });
   res.set('Cache-Control','no-store');
   res.json({ingredients:rows,dishes,summary:{
     ingredients:rows.length,shortages:rows.filter(x=>x.status==='SHORTAGE').length,
     outOfStock:rows.filter(x=>x.status==='OUT').length,lowStock:rows.filter(x=>x.status==='LOW').length,
     stockValuePaise:rows.reduce((n,x)=>n+x.stockValuePaise,0),reorderItems:rows.filter(x=>x.reorderQty>0).length,
-    atRiskDishes:dishes.filter(x=>x.available&&x.possibleServings===0).length
+    atRiskDishes:dishes.filter(x => x.manualAvailable && x.possibleServings === 0).length
   }});
 });
 
