@@ -12,7 +12,9 @@ import {
 } from '../models/RecipeAndInventory.js';
 import { AppError } from '../utils/errors.js';
 import { normalizeFoodName } from '../utils/foodNormalization.js';
-import { computeRecipeMetrics, convertToBaseQty } from '../utils/recipeEngine.js';
+import { withInventoryWrite } from '../utils/inventoryWrite.js';
+import { stockStatus, reorderSuggestion, recipeCapacity } from '../utils/inventoryIntelligence.js';
+import { computeRecipeMetrics, convertToBaseQty, resolveBaseUnit } from '../utils/recipeEngine.js';
 import { tenantFilter } from '../utils/tenant.js';
 import { objectIdSchema, sanitizePlainText } from '../utils/validation.js';
 
@@ -45,7 +47,7 @@ recipesRouter.get('/ingredients', async (req, res) => {
   res.json({
     ingredients: ingredients.map((ing) => ({
       ...ing,
-      isLowStock: (ing.lowStockThresholdQty ?? 0) > 0 && (ing.currentStockQty ?? 0) <= (ing.lowStockThresholdQty ?? 0)
+      isLowStock: stockStatus(ing.currentStockQty ?? 0, ing.lowStockThresholdQty ?? 0) !== 'HEALTHY'
     }))
   });
 });
@@ -100,36 +102,102 @@ recipesRouter.post('/ingredients/:id/stock', requirePermission('canManageStock')
   const parsed = stockMovementSchema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Invalid stock movement.');
 
-  const existing = await RestaurantIngredient.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.id, active: true })).lean();
-  if (!existing) throw new AppError(404, 'NOT_FOUND', 'Ingredient not found.');
-
-  const rawDelta = parsed.data.unit ? convertToBaseQty(parsed.data.quantity, parsed.data.unit) : parsed.data.quantity;
-  const deltaBaseQty = parsed.data.type === 'WASTAGE' ? -Math.abs(rawDelta) : parsed.data.type === 'PURCHASE' ? Math.abs(rawDelta) : rawDelta;
-
-  const updateOp: Record<string, unknown> = { $inc: { currentStockQty: deltaBaseQty } };
-  if (parsed.data.type === 'PURCHASE' && parsed.data.unitCostPaise !== undefined) {
-    updateOp.$set = { costPerBaseUnitPaise: parsed.data.unitCostPaise };
-  }
-
-  const updated = await RestaurantIngredient.findOneAndUpdate(
-    tenantFilter(req.staff!.restaurantId, { _id: existing._id }),
-    updateOp,
-    { returnDocument: 'after' }
-  ).lean();
-  if (!updated) throw new AppError(404, 'NOT_FOUND', 'Ingredient not found.');
-
-  const entry = await IngredientStockLedger.create({
-    restaurantId: req.staff!.restaurantId,
-    restaurantIngredientId: updated._id,
-    type: parsed.data.type,
-    deltaBaseQty,
-    balanceAfterQty: updated.currentStockQty,
-    unitCostPaise: parsed.data.unitCostPaise ?? updated.costPerBaseUnitPaise ?? 0,
-    note: sanitizePlainText(parsed.data.note),
-    actorId: req.staff!.id
+  const restaurantId = req.staff!.restaurantId;
+  const data = parsed.data;
+  const result = await withInventoryWrite(String(restaurantId), async session => {
+    const existing = await RestaurantIngredient.findOne(tenantFilter(restaurantId, { _id: req.params.id, active: true })).session(session).lean();
+    if (!existing) throw new AppError(404, 'NOT_FOUND', 'Ingredient not found.');
+    if (data.unit && resolveBaseUnit(data.unit) !== existing.baseUnit) throw new AppError(400, 'INVALID_UNIT', 'The unit must match this ingredient.');
+    const rawDelta = data.unit ? convertToBaseQty(data.quantity, data.unit) : data.quantity;
+    const deltaBaseQty = data.type === 'WASTAGE' ? -Math.abs(rawDelta) : data.type === 'PURCHASE' ? Math.abs(rawDelta) : rawDelta;
+    if (!Number.isFinite(deltaBaseQty) || Math.abs(deltaBaseQty) > 10_000_000) throw new AppError(400, 'INVALID_QUANTITY', 'Quantity is too large.');
+    const updateOp: Record<string, unknown> = { $inc: { currentStockQty: deltaBaseQty } };
+    if (data.type === 'PURCHASE' && data.unitCostPaise !== undefined) {
+      const positiveStock = Math.max(0, existing.currentStockQty);
+      const purchaseCost = data.unitCostPaise;
+      updateOp.$set = { costPerBaseUnitPaise: (positiveStock * existing.costPerBaseUnitPaise + deltaBaseQty * purchaseCost) / (positiveStock + deltaBaseQty) };
+    }
+    const updated = await RestaurantIngredient.findOneAndUpdate(
+      tenantFilter(restaurantId, { _id: existing._id, active: true }), updateOp, { returnDocument: 'after', ...(session ? { session } : {}) }
+    ).lean();
+    if (!updated) throw new AppError(404, 'NOT_FOUND', 'Ingredient not found.');
+    const [entry] = await IngredientStockLedger.create([{
+      restaurantId, restaurantIngredientId: updated._id, type: data.type, deltaBaseQty,
+      balanceAfterQty: updated.currentStockQty, unitCostPaise: data.unitCostPaise ?? updated.costPerBaseUnitPaise ?? 0,
+      note: sanitizePlainText(data.note), actorId: req.staff!.id
+    }], session ? { session } : {});
+    return { ingredient: updated, ledgerEntry: entry };
   });
+  res.json(result);
+});
 
-  res.json({ ingredient: updated, ledgerEntry: entry });
+const reconcileSchema = z.object({
+  countedQty: z.number().min(0).max(10_000_000),
+  expectedQty: z.number(),
+  note: z.string().trim().min(3).max(250)
+}).strict();
+recipesRouter.post('/ingredients/:id/reconcile', requirePermission('canManageStock'), async (req,res) => {
+  if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400,'INVALID_ID','Invalid ingredient ID.');
+  const parsed = reconcileSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400,'INVALID_INPUT','Enter a physical count and a reconciliation reason.');
+  const data = parsed.data;
+  const restaurantId = req.staff!.restaurantId;
+  const result = await withInventoryWrite(String(restaurantId),async session => {
+    const current = await RestaurantIngredient.findOne(tenantFilter(restaurantId,{_id:req.params.id,active:true})).session(session).lean();
+    if (!current) throw new AppError(404,'NOT_FOUND','Ingredient not found.');
+    if (current.currentStockQty !== data.expectedQty) throw new AppError(409,'STOCK_CHANGED','Stock changed since the count was opened. Refresh and count again.');
+    const delta = data.countedQty - data.expectedQty;
+    if (delta === 0) return {ingredient:current,ledgerEntry:null};
+    const updated = await RestaurantIngredient.findOneAndUpdate(tenantFilter(restaurantId,{_id:current._id,active:true,currentStockQty:data.expectedQty}),{$set:{currentStockQty:data.countedQty}},{returnDocument:'after',...(session?{session}:{})}).lean();
+    if (!updated) throw new AppError(409,'STOCK_CHANGED','Stock changed. Refresh and count again.');
+    const [entry] = await IngredientStockLedger.create([{restaurantId,restaurantIngredientId:updated._id,type:'ADJUSTMENT',deltaBaseQty:delta,balanceAfterQty:data.countedQty,unitCostPaise:updated.costPerBaseUnitPaise,note:sanitizePlainText(data.note),actorId:req.staff!.id}],session?{session}:{});
+    return {ingredient:updated,ledgerEntry:entry};
+  });
+  res.json(result);
+});
+
+recipesRouter.patch('/ingredients/:id/threshold',requirePermission('canManageStock'),async(req,res)=>{
+  if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400,'INVALID_ID','Invalid ingredient ID.');
+  const parsed=z.object({lowStockThresholdQty:z.number().min(0).max(1_000_000)}).strict().safeParse(req.body);
+  if(!parsed.success) throw new AppError(400,'INVALID_INPUT','Invalid stock threshold.');
+  const ingredient=await RestaurantIngredient.findOneAndUpdate(tenantFilter(req.staff!.restaurantId,{_id:req.params.id,active:true}),{$set:parsed.data},{returnDocument:'after'}).lean();
+  if(!ingredient) throw new AppError(404,'NOT_FOUND','Ingredient not found.');
+  res.json({ingredient});
+});
+
+recipesRouter.get('/inventory-intelligence',async(req,res)=>{
+  const restaurantId=req.staff!.restaurantId;
+  const [ingredients,recipes,menu,usage]=await Promise.all([
+    RestaurantIngredient.find(tenantFilter(restaurantId,{active:true})).sort({name:1}).lean(),
+    Recipe.find(tenantFilter(restaurantId)).lean(),
+    MenuItem.find(tenantFilter(restaurantId)).select('_id name pricePaise available').lean(),
+    IngredientStockLedger.aggregate<{_id:import('mongoose').Types.ObjectId;used:number}>([
+      {$match:{restaurantId,createdAt:{$gte:new Date(Date.now()-30*86400000)},type:'ORDER_CONSUMPTION',deltaBaseQty:{$lt:0}}},
+      {$group:{_id:'$restaurantIngredientId',used:{$sum:{$multiply:['$deltaBaseQty',-1]}}}}
+    ])
+  ]);
+  const usageMap=new Map(usage.map(x=>[String(x._id),x.used]));
+  const inventory=new Map(ingredients.map(x=>[String(x._id),x]));
+  const recipeMap=new Map(recipes.map(x=>[String(x.menuItemId),x]));
+  const rows=ingredients.map(x=>({
+    id:String(x._id),name:x.name,baseUnit:x.baseUnit,currentStockQty:x.currentStockQty,
+    lowStockThresholdQty:x.lowStockThresholdQty,costPerBaseUnitPaise:x.costPerBaseUnitPaise,
+    status:stockStatus(x.currentStockQty,x.lowStockThresholdQty),
+    stockValuePaise:Math.round(Math.max(0,x.currentStockQty)*x.costPerBaseUnitPaise),
+    ...reorderSuggestion(x.currentStockQty,x.lowStockThresholdQty,usageMap.get(String(x._id))??0)
+  }));
+  const dishes=menu.map(m=>{
+    const recipe=recipeMap.get(String(m._id));
+    const capacity=recipe?recipeCapacity(recipe.ingredients,recipe.yieldServings,inventory):{possibleServings:null,limitingIngredients:[]};
+    return {menuItemId:String(m._id),name:m.name,available:m.available,...capacity};
+  });
+  res.set('Cache-Control','no-store');
+  res.json({ingredients:rows,dishes,summary:{
+    ingredients:rows.length,shortages:rows.filter(x=>x.status==='SHORTAGE').length,
+    outOfStock:rows.filter(x=>x.status==='OUT').length,lowStock:rows.filter(x=>x.status==='LOW').length,
+    stockValuePaise:rows.reduce((n,x)=>n+x.stockValuePaise,0),reorderItems:rows.filter(x=>x.reorderQty>0).length,
+    atRiskDishes:dishes.filter(x=>x.available&&x.possibleServings===0).length
+  }});
 });
 
 recipesRouter.get('/ledger', async (req, res) => {
@@ -139,7 +207,7 @@ recipesRouter.get('/ledger', async (req, res) => {
     .lean();
   const ingIds = Array.from(new Set(entries.map((e) => String(e.restaurantIngredientId))));
   const ings = ingIds.length
-    ? await RestaurantIngredient.find({ _id: { $in: ingIds } }).select('name baseUnit').lean()
+    ? await RestaurantIngredient.find({ _id: { $in: ingIds }, restaurantId: req.staff!.restaurantId }).select('name baseUnit').lean()
     : [];
   const ingMap = new Map(ings.map((i) => [String(i._id), i]));
   res.json({
@@ -208,6 +276,7 @@ recipesRouter.post('/menu/:menuItemId/adopt-starter', requirePermission('canEdit
       localIng = created.toObject() as unknown as RestaurantIngredientDoc;
       createdIngredientsCount++;
     }
+    if (resolveBaseUnit(sIng.unit) !== localIng.baseUnit) throw new AppError(400, 'INVALID_UNIT', 'Starter recipe unit does not match ingredient ' + localIng.name);
     ingMap.set(String(localIng._id), localIng);
     normalizedLines.push({
       restaurantIngredientId: localIng._id,
@@ -295,6 +364,7 @@ async function upsertMenuRecipeHandler(req: import('express').Request, res: impo
 
   const normalizedLines = parsed.data.ingredients.map((line) => {
     const ing = ingMap.get(line.restaurantIngredientId)!;
+    if (resolveBaseUnit(line.unit) !== ing.baseUnit) throw new AppError(400, 'INVALID_UNIT', 'Recipe unit must match ingredient ' + ing.name);
     return {
       restaurantIngredientId: ing._id,
       name: ing.name,
@@ -362,8 +432,7 @@ recipesRouter.get('/costing-summary', async (req, res) => {
     Recipe.find(tenantFilter(restaurantId)).lean(),
     RestaurantIngredient.find(tenantFilter(restaurantId, {
       active: true,
-      lowStockThresholdQty: { $gt: 0 },
-      $expr: { $lte: ['$currentStockQty', '$lowStockThresholdQty'] }
+      $or: [{ currentStockQty: { $lte: 0 } }, { lowStockThresholdQty: { $gt: 0 }, $expr: { $lte: ['$currentStockQty', '$lowStockThresholdQty'] } }]
     })).select('name baseUnit currentStockQty lowStockThresholdQty').lean()
   ]);
 

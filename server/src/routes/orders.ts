@@ -317,7 +317,7 @@ customerOrders.post('/', async (req, res) => {
     restaurantId,
     orderId: order._id,
     items: snapshotItems.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity }))
-  });
+  }).catch(error => console.error('[Mesa] Recipe inventory deduction failed for order', String(order._id), error));
 
   if (claimedCartId && checkoutClaimKey && claimedGeneration !== null) {
     await TableCart.updateOne(
@@ -590,7 +590,7 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     restaurantId,
     orderId: order._id,
     items: snapshotItems.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity }))
-  });
+  }).catch(error => console.error('[Mesa] Recipe inventory deduction failed for order', String(order._id), error));
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   void enqueuePosEvent({

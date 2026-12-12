@@ -136,7 +136,7 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     expect(menuDoc?.nutrition?.caloriesKcal).toBe(707);
 
     // Place an order for 2 plates -> auto-deducts 2 * 220g = 440g Paneer (1000 -> 560g, triggering low stock <= 750g!)
-    await r1.owner.post('/api/restaurant/orders').send({
+    const placed = await r1.owner.post('/api/restaurant/orders').send({
       tableId: r1.tableId,
       items: [{ menuItemId: r1.menuItemId, quantity: 2 }]
     }).expect(201);
@@ -144,6 +144,13 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     // Wait briefly for fire-and-forget recipe stock deduction
     await new Promise((r) => setTimeout(r, 200));
 
+    const {deductRecipeInventoryForOrder}=await import('./utils/recipeEngine.js');
+    const {Order}=await import('./models/Order.js');
+    const order=await Order.findById(placed.body.order.id).lean();
+    expect(order).not.toBeNull();
+    await Promise.all([1,2].map(()=>deductRecipeInventoryForOrder({restaurantId:order!.restaurantId,orderId:order!._id,items:[{menuItemId:r1.menuItemId,quantity:2}]})));
+    const ingredients = await r1.owner.get('/api/recipes/ingredients').expect(200);
+    expect(ingredients.body.ingredients.find((i:{name:string})=>i.name==='Paneer').currentStockQty).toBe(560);
     const summary = await r1.owner.get('/api/recipes/costing-summary').expect(200);
     expect(summary.body.lowStockIngredients.map((i: { name: string }) => i.name)).toContain('Paneer');
 
