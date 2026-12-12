@@ -25,6 +25,7 @@ import { customerRouter, publicRouter } from './routes/customer.js';
 import { mountOrderRoutes } from './routes/orders.js';
 import { restaurantRouter, staffRouter, tablesRouter } from './routes/restaurant.js';
 import { customerReviewRouter, restaurantReviewRouter } from './routes/reviews.js';
+import { operationalAlertsRouter } from './routes/operationalAlerts.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { AppError } from './utils/errors.js';
 
@@ -203,6 +204,7 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
   app.use('/api/recipes', recipesRouter);
   app.use('/api/connect', connectRouter);
   app.use('/api/tables', tablesRouter);
+  app.use('/api/restaurant/operational-alerts', operationalAlertsRouter);
   app.use('/api/restaurant', restaurantRouter);
   app.use('/api/restaurant/reviews', restaurantReviewRouter);
   app.use('/api/restaurant/staff', staffRouter);

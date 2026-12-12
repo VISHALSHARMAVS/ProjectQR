@@ -42,6 +42,7 @@ export function useOrderSocket(
       void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
+      void queryClient.invalidateQueries({ queryKey: ['operational-alerts'] });
       void queryClient.invalidateQueries({ queryKey: ['restaurant-reviews'] });
     };
     socket.on('connection:ready', () => {
@@ -57,6 +58,7 @@ export function useOrderSocket(
       void queryClient.invalidateQueries({ queryKey: ['staff-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
+      void queryClient.invalidateQueries({ queryKey: ['operational-alerts'] });
       if (import.meta.env.DEV) {
         console.debug('[Mesa] Order event to queue refresh request (ms)', Math.round(performance.now() - receivedAt));
       }
@@ -69,11 +71,13 @@ export function useOrderSocket(
       if (!payload?.id || !isNewEvent(`request:${payload.id}`)) return;
       void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
       void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
+      void queryClient.invalidateQueries({ queryKey: ['operational-alerts'] });
       onServiceRequestRef.current?.(payload);
     });
     socket.on('service-request:resolved', () => {
       void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
       void queryClient.invalidateQueries({ queryKey: ['floor-map'] });
+      void queryClient.invalidateQueries({ queryKey: ['operational-alerts'] });
     });
     socket.on('order:status', sync);
     socket.on('order:settled', (payload) => {

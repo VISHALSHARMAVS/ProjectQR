@@ -184,3 +184,26 @@ export function playComplaintAlertChime(): void {
     console.warn('AudioContext complaint alert blocked:', error);
   }
 }
+
+
+// Distinct alert patterns for overdue orders and table cleaning.
+export function playOperationalAlert(kind: 'unaccepted' | 'preparation' | 'clearing' | 'waiter' | 'bill', critical = false): void {
+  if (kind === 'waiter' || kind === 'bill') { playWaiterCallAlert(); return; }
+  try {
+    const ctx = getAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
+    const tones = kind === 'clearing' ? [523, 659, 784] : kind === 'preparation' ? [740, 620, 740] : [1047, 880, 1047];
+    const notes = critical ? [...tones, ...tones] : tones;
+    notes.forEach((freq, i) => {
+      const start = ctx.currentTime + i * 0.18;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.26, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(start); osc.stop(start + 0.22);
+    });
+  } catch { /* visual alerts remain available */ }
+}

@@ -5,6 +5,7 @@ import multer from 'multer';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { env } from '../config/env.js';
+import { readAlertTimings } from '../utils/operationalAlerts.js';
 import { requireAnyPermission, requireRoles, requireStaff } from '../middleware/auth.js';
 import { CashMovement, cashMovementTypes } from '../models/CashMovement.js';
 import { CustomerSession } from '../models/CustomerSession.js';
@@ -517,6 +518,8 @@ tablesRouter.use(requireStaff);
 tablesRouter.get('/live-status', async (req, res) => {
   const restaurantId = req.staff!.restaurantId;
 
+  const alertSettings = await Restaurant.findById(restaurantId).select('operationalAlertTimings').lean();
+  const clearingThreshold = readAlertTimings(alertSettings?.operationalAlertTimings).clearing[2];
   // 1. Fetch all tables
   const tables = await DiningTable.find(tenantFilter(restaurantId))
     .sort({ label: 1, createdAt: 1 })
@@ -622,7 +625,7 @@ tablesRouter.get('/live-status', async (req, res) => {
       needsClearing: Boolean(table.needsClearing),
       clearingNeededAt,
       clearingWaitMinutes,
-      isOverdueClearing: Boolean(table.needsClearing && clearingWaitMinutes >= 8),
+      isOverdueClearing: Boolean(table.needsClearing && clearingWaitMinutes >= clearingThreshold),
       avgTurnaroundMinutes: table.avgTurnaroundMinutes ?? null,
       state,
       pendingRequest: pendingRequest ? {

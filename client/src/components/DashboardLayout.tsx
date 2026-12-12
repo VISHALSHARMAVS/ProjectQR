@@ -4,6 +4,7 @@ import { Link, Navigate, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useStaff } from '../hooks/useStaff';
 import { api } from '../lib/api';
 import { Loading } from './ui';
+import OperationalAlerts from './OperationalAlerts';
 import { ThemeToggle } from './ThemeToggle';
 import type { UserRole } from '../types';
 import { getBrandStyle } from '../lib/theme';
@@ -430,7 +431,7 @@ export default function DashboardLayout() {
           </div>
         </header>
 
-        <main className="staff-content"><Outlet /></main>
+        <main className="staff-content">{staff.data && <OperationalAlerts key={staff.data.restaurant.id + ":" + staff.data.user.id} identity={staff.data} />}<Outlet /></main>
       </div>
 
       {/* Mobile Slide-Out Drawer with full labeled navigation */}

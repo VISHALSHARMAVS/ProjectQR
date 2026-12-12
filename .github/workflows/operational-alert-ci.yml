@@ -1,0 +1,21 @@
+name: Mesa verification
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/operational-alerts]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --include=dev
+      - run: npm run typecheck
+      - run: npm run test -w server -- src/utils/operationalAlerts.test.ts
+      - run: npm run build
