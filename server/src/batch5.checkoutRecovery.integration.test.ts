@@ -79,6 +79,8 @@ describe('Checkout Recovery Verification (>30s, crash, restart, stock rollback)'
   }, 30_000);
 
   it('prevents duplicate orders and rolls back stock when checkout exceeds 30s stale threshold and a second guest submits', async () => {
+    const indexes = await Order.collection.indexes();
+    expect(indexes.some(index => index.unique && index.key.restaurantId === 1 && index.key.checkoutClaimKey === 1)).toBe(true);
     const fx = await setupFixture('stale-30s');
     const g1 = agent();
     const g2 = agent();

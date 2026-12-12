@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
+import SmartInventory from '../../components/SmartInventory';
 import { money } from '../../lib/format';
 import type { MenuItem } from '../../types';
 
@@ -45,9 +46,9 @@ export default function RecipesAndInventoryPage() {
   // Add ingredient state
   const [ingName, setIngName] = useState('');
   const [ingUnit, setIngUnit] = useState<'g' | 'ml' | 'pcs'>('g');
-  const [ingStock, setIngStock] = useState('1000');
+  const [ingStock, setIngStock] = useState('0');
   const [ingThreshold, setIngThreshold] = useState('200');
-  const [ingCostPaise, setIngCostPaise] = useState('40');
+  const [ingCostPaise, setIngCostPaise] = useState('0');
   const [ingCal, setIngCal] = useState('');
 
   // Stock adjustment modal/inline
@@ -55,6 +56,11 @@ export default function RecipesAndInventoryPage() {
   const [stockType, setStockType] = useState<'PURCHASE' | 'WASTAGE' | 'ADJUSTMENT'>('PURCHASE');
   const [stockQty, setStockQty] = useState('');
   const [stockNote, setStockNote] = useState('');
+  const [stockUnit, setStockUnit] = useState<'g'|'kg'|'ml'|'l'|'pcs'>('g');
+  const [stockCost, setStockCost] = useState('');
+  const [stockSaving, setStockSaving] = useState(false);
+  const [stockSearch, setStockSearch] = useState('');
+  const [stockFilter, setStockFilter] = useState('ALL');
 
   // Recipe builder state
   const [selectedMenuId, setSelectedMenuId] = useState('');
@@ -102,6 +108,7 @@ export default function RecipesAndInventoryPage() {
       setMsg('Ingredient added to inventory.');
       await queryClient.invalidateQueries({ queryKey: ['recipes-ingredients'] });
       await queryClient.invalidateQueries({ queryKey: ['recipes-costing'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-intelligence'] });
     } catch (err) {
       setErrMsg(err instanceof ApiError ? err.message : 'Could not add ingredient.');
     }
@@ -109,25 +116,30 @@ export default function RecipesAndInventoryPage() {
 
   const submitStockMove = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!stockIngId || !Number(stockQty)) return;
+    if (!stockIngId || !Number(stockQty) || stockSaving) return;
+    setStockSaving(true);
     setMsg('');
     setErrMsg('');
     try {
       await api.post(`/recipes/ingredients/${encodeURIComponent(stockIngId)}/stock`, {
         type: stockType,
         quantity: Number(stockQty),
+        unit: stockUnit,
+        ...(stockType === 'PURCHASE' && stockCost.trim() ? {unitCostPaise:Number(stockCost)} : {}),
         note: stockNote.trim()
       });
       setStockQty('');
       setStockNote('');
+      setStockCost('');
       setStockIngId('');
       setMsg('Stock ledger updated.');
       await queryClient.invalidateQueries({ queryKey: ['recipes-ingredients'] });
       await queryClient.invalidateQueries({ queryKey: ['recipes-costing'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-intelligence'] });
       await queryClient.invalidateQueries({ queryKey: ['recipes-ledger'] });
     } catch (err) {
       setErrMsg(err instanceof ApiError ? err.message : 'Stock update failed.');
-    }
+    } finally { setStockSaving(false); }
   };
 
   const loadMenuRecipe = async (menuId: string) => {
@@ -180,6 +192,7 @@ export default function RecipesAndInventoryPage() {
       setMsg(`Loaded Master starter recipe (${res.createdIngredientsCount} new ingredient(s) added). Adjust local prices/quantities anytime. Estimated cost: ${money(res.costing.computedCostPaise)} (${res.costing.foodCostPercent}%).`);
       await queryClient.invalidateQueries({ queryKey: ['recipes-ingredients'] });
       await queryClient.invalidateQueries({ queryKey: ['recipes-costing'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-intelligence'] });
       await loadMenuRecipe(selectedMenuId);
     } catch (err) {
       setErrMsg(err instanceof ApiError ? err.message : 'Could not load starter recipe.');
@@ -208,18 +221,21 @@ export default function RecipesAndInventoryPage() {
       );
       setMsg(`Recipe saved! Cost: ${money(res.costing.computedCostPaise)} (${res.costing.foodCostPercent}% food cost)`);
       await queryClient.invalidateQueries({ queryKey: ['recipes-costing'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-intelligence'] });
       await queryClient.invalidateQueries({ queryKey: ['restaurant-menu'] });
     } catch (err) {
       setErrMsg(err instanceof ApiError ? err.message : 'Could not save recipe.');
     }
   };
 
+  const selectedStockIngredient = ingredientsQuery.data?.ingredients.find(i=>i._id===stockIngId);
+  const filteredIngredients = (ingredientsQuery.data?.ingredients ?? []).filter(i=>i.name.toLowerCase().includes(stockSearch.toLowerCase()) && (stockFilter==='ALL'||(stockFilter==='SHORTAGE'&&i.currentStockQty<0)||(stockFilter==='OUT'&&i.currentStockQty===0)||(stockFilter==='LOW'&&i.currentStockQty>0&&i.isLowStock)||(stockFilter==='HEALTHY'&&i.currentStockQty>0&&!i.isLowStock)));
   return (
     <section>
       <div className="page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <span className="eyebrow">Inventory &amp; Costing</span>
-          <h1 style={{ margin: '4px 0 6px' }}>Recipes, Food Cost &amp; Stock</h1>
+          <h1 style={{ margin: '4px 0 6px' }}>Smart Inventory &amp; Food Cost</h1>
           <p className="muted" style={{ margin: 0 }}>
             Track raw ingredients, compute dish margins &amp; nutrition from recipes, and auto-deduct stock on orders.
           </p>
@@ -243,6 +259,7 @@ export default function RecipesAndInventoryPage() {
 
       {tab === 'ingredients' && (
         <div style={{ display: 'grid', gap: 16 }}>
+          <SmartInventory />
           <form onSubmit={(e) => void createIngredient(e)} className="card" style={{ padding: 16 }}>
             <h3 style={{ margin: '0 0 10px' }}>Add Raw Ingredient</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
@@ -262,22 +279,23 @@ export default function RecipesAndInventoryPage() {
 
           <div className="card" style={{ padding: 16 }}>
             <h3 style={{ margin: '0 0 10px' }}>Current Raw Stock</h3>
-            {!ingredientsQuery.data?.ingredients.length ? (
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}><input className="input" placeholder="Search ingredient" value={stockSearch} onChange={e=>setStockSearch(e.target.value)}/><select className="select" value={stockFilter} onChange={e=>setStockFilter(e.target.value)}><option value="ALL">All stock</option><option value="SHORTAGE">Negative stock</option><option value="OUT">Out of stock</option><option value="LOW">Low stock</option><option value="HEALTHY">Healthy</option></select></div>
+            {!filteredIngredients.length ? (
               <p className="muted">No ingredients added yet.</p>
             ) : (
               <div style={{ display: 'grid', gap: 8 }}>
-                {ingredientsQuery.data.ingredients.map((ing) => (
+                {filteredIngredients.map((ing) => (
                   <div key={ing._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 8, flexWrap: 'wrap', gap: 8 }}>
                     <div>
                       <strong>{ing.name}</strong>{' '}
-                      <span className={`pill ${ing.isLowStock ? 'amber' : 'green'}`} style={{ fontSize: 11 }}>
-                        {ing.currentStockQty} {ing.baseUnit}
+                      <span className={`pill ${ing.currentStockQty <= 0 ? 'red' : ing.isLowStock ? 'amber' : 'green'}`} style={{ fontSize: 11, ...(ing.currentStockQty<=0?{color:'#b91c1c',background:'#fee2e2'}:{}) }}>
+                        {Math.abs(ing.currentStockQty)>=1000&&ing.baseUnit!=='pcs' ? (ing.currentStockQty/1000).toLocaleString('en-IN',{maximumFractionDigits:3})+' '+(ing.baseUnit==='g'?'kg':'L') : ing.currentStockQty+' '+ing.baseUnit}{ing.currentStockQty<0?' · SHORTAGE':ing.currentStockQty===0?' · OUT OF STOCK':ing.isLowStock?' · LOW':''}
                       </span>
                       <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>
-                        Cost: {money(ing.costPerBaseUnitPaise)}/{ing.baseUnit}
+                        Cost: {money(ing.costPerBaseUnitPaise*(ing.baseUnit==='pcs'?1:1000))}/{ing.baseUnit==='g'?'kg':ing.baseUnit==='ml'?'L':'pcs'}
                       </span>
                     </div>
-                    <button type="button" className="btn secondary small" onClick={() => setStockIngId(ing._id)}>
+                    <button type="button" className="btn secondary small" onClick={() => {setStockIngId(ing._id);setStockUnit(ing.baseUnit);setStockQty('');setStockNote('');setStockCost('');}}>
                       Adjust Stock
                     </button>
                   </div>
@@ -288,16 +306,18 @@ export default function RecipesAndInventoryPage() {
 
           {stockIngId && (
             <form onSubmit={(e) => void submitStockMove(e)} className="card" style={{ padding: 16 }}>
-              <h3 style={{ margin: '0 0 10px' }}>Record Stock Movement</h3>
+              <h3 style={{ margin: '0 0 10px' }}>Record Stock Movement — {selectedStockIngredient?.name}</h3>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <select className="select" value={stockType} onChange={(e) => setStockType(e.target.value as 'PURCHASE' | 'WASTAGE' | 'ADJUSTMENT')}>
                   <option value="PURCHASE">Purchase (+)</option>
                   <option value="WASTAGE">Wastage (-)</option>
                   <option value="ADJUSTMENT">Adjustment (+/-)</option>
                 </select>
-                <input className="input" type="number" required placeholder="Quantity (base unit)" value={stockQty} onChange={(e) => setStockQty(e.target.value)} />
+                <input className="input" type="number" step="any" required placeholder="Quantity" value={stockQty} onChange={(e) => setStockQty(e.target.value)} />
+                <select className="select" value={stockUnit} onChange={e=>setStockUnit(e.target.value as typeof stockUnit)}>{(selectedStockIngredient?.baseUnit==='g'?['g','kg']:selectedStockIngredient?.baseUnit==='ml'?['ml','l']:['pcs']).map(u=><option key={u} value={u}>{u}</option>)}</select>
+                {stockType==='PURCHASE'&&<input className="input" type="number" min="0" step="any" placeholder={'Cost paise/'+(selectedStockIngredient?.baseUnit??'unit')+' (optional)'} value={stockCost} onChange={e=>setStockCost(e.target.value)}/>}
                 <input className="input" placeholder="Note (e.g. Morning delivery)" value={stockNote} onChange={(e) => setStockNote(e.target.value)} style={{ flex: 1 }} />
-                <button type="submit" className="btn small">Save</button>
+                <button type="submit" className="btn small" disabled={stockSaving}>{stockSaving?'Saving…':'Save'}</button>
                 <button type="button" className="btn ghost small" onClick={() => setStockIngId('')}>Cancel</button>
               </div>
             </form>

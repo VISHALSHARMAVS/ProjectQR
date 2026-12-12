@@ -136,7 +136,7 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     expect(menuDoc?.nutrition?.caloriesKcal).toBe(707);
 
     // Place an order for 2 plates -> auto-deducts 2 * 220g = 440g Paneer (1000 -> 560g, triggering low stock <= 750g!)
-    await r1.owner.post('/api/restaurant/orders').send({
+    const placed = await r1.owner.post('/api/restaurant/orders').send({
       tableId: r1.tableId,
       items: [{ menuItemId: r1.menuItemId, quantity: 2 }]
     }).expect(201);
@@ -144,6 +144,13 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     // Wait briefly for fire-and-forget recipe stock deduction
     await new Promise((r) => setTimeout(r, 200));
 
+    const {deductRecipeInventoryForOrder}=await import('./utils/recipeEngine.js');
+    const {Order}=await import('./models/Order.js');
+    const order=await Order.findById(placed.body.order.id).lean();
+    expect(order).not.toBeNull();
+    await Promise.all([1,2].map(()=>deductRecipeInventoryForOrder({restaurantId:order!.restaurantId,orderId:order!._id,items:[{menuItemId:r1.menuItemId,quantity:2}]})));
+    const ingredients = await r1.owner.get('/api/recipes/ingredients').expect(200);
+    expect(ingredients.body.ingredients.find((i:{name:string})=>i.name==='Paneer').currentStockQty).toBe(560);
     const summary = await r1.owner.get('/api/recipes/costing-summary').expect(200);
     expect(summary.body.lowStockIngredients.map((i: { name: string }) => i.name)).toContain('Paneer');
 
@@ -151,6 +158,25 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     expect(ledger.body.entries.some((e: { type: string; deltaBaseQty: number }) =>
       e.type === 'ORDER_CONSUMPTION' && e.deltaBaseQty === -440
     )).toBe(true);
+  });
+
+  it('reports shortages, serving capacity and reconciles physical stock with a reason', async () => {
+    const a = await setupRestaurant('smart-inventory');
+    const b = await setupRestaurant('smart-other');
+    const item = await a.owner.post('/api/recipes/ingredients').send({name:'Smart Oil',baseUnit:'ml',currentStockQty:0,lowStockThresholdQty:0,costPerBaseUnitPaise:10}).expect(201);
+    const id = item.body.ingredient._id;
+    await a.owner.put('/api/recipes/menu/'+a.menuItemId).send({yieldServings:1,ingredients:[{restaurantIngredientId:id,quantity:20,unit:'ml',wastagePercent:0}]}).expect(200);
+    const overview = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
+    expect(overview.body.ingredients.find((x: {id:string})=>x.id===id)).toMatchObject({status:'OUT',currentStockQty:0});
+    expect(overview.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:0});
+    await b.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:500,expectedQty:0,note:'Physical count'}).expect(404);
+    await a.owner.post('/api/recipes/ingredients/'+id+'/stock').send({type:'PURCHASE',quantity:1,unit:'kg'}).expect(400);
+    await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:500,expectedQty:0,note:'Physical count'}).expect(200);
+    await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:100,expectedQty:0,note:'Stale count'}).expect(409);
+    const after = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
+    expect(after.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:25});
+    const ledger=await a.owner.get('/api/recipes/ledger').expect(200);
+    expect(ledger.body.entries).toEqual(expect.arrayContaining([expect.objectContaining({type:'ADJUSTMENT',deltaBaseQty:500,balanceAfterQty:500,note:'Physical count'})]));
   });
 
   it('adopts a Master Menu starter recipe in 1 click and auto-creates missing kitchen ingredients', async () => {

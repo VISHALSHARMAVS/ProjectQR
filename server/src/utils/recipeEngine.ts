@@ -1,4 +1,5 @@
 import type { Types } from 'mongoose';
+import { withInventoryWrite } from './inventoryWrite.js';
 import {
   IngredientStockLedger,
   Recipe,
@@ -111,23 +112,26 @@ export async function deductRecipeInventoryForOrder(params: {
     }
   }
 
-  for (const [ingId, qty] of totalDeductions.entries()) {
-    if (qty <= 0) continue;
-    const updated = await RestaurantIngredient.findOneAndUpdate(
-      { _id: ingId, restaurantId: params.restaurantId },
-      { $inc: { currentStockQty: -Math.round(qty * 100) / 100 } },
-      { returnDocument: 'after' }
-    ).lean();
-    if (updated) {
-      await IngredientStockLedger.create({
-        restaurantId: params.restaurantId,
-        restaurantIngredientId: updated._id,
-        type: 'ORDER_CONSUMPTION',
-        deltaBaseQty: -(Math.round(qty * 100) / 100),
-        balanceAfterQty: updated.currentStockQty,
-        orderId: params.orderId,
-        note: 'Auto-deducted on order'
-      });
+  await withInventoryWrite(String(params.restaurantId), async session => {
+    // A previously recorded order/ingredient pair must never deduct twice.
+    const existing = await IngredientStockLedger.find({restaurantId:params.restaurantId,orderId:params.orderId,type:'ORDER_CONSUMPTION'}).select('restaurantIngredientId').session(session).lean();
+    const processed = new Set(existing.map(x=>String(x.restaurantIngredientId)));
+    for (const [ingId, qty] of totalDeductions.entries()) {
+      const rounded = Math.round(qty * 100) / 100;
+      if (rounded <= 0 || processed.has(ingId)) continue;
+      const updated = await RestaurantIngredient.findOneAndUpdate(
+        { _id: ingId, restaurantId: params.restaurantId },
+        { $inc: { currentStockQty: -rounded } },
+        { returnDocument: 'after', ...(session ? {session} : {}) }
+      ).lean();
+      if (updated) {
+        await IngredientStockLedger.create([{
+          restaurantId: params.restaurantId, restaurantIngredientId: updated._id, type: 'ORDER_CONSUMPTION',
+          deltaBaseQty: -rounded, balanceAfterQty: updated.currentStockQty,
+          unitCostPaise: updated.costPerBaseUnitPaise,
+          orderId: params.orderId, note: 'Auto-deducted on order'
+        }],session ? {session} : {});
+      }
     }
-  }
+  });
 }
