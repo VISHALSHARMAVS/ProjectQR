@@ -12,10 +12,10 @@ Baseline f6d929fc98fdf44daeecdf773e0a52b95c7aa87f. Original workspace has local 
 
 ## Verification queue
 
-1. Whole-piece buying suggestions complete. Focused test reproduced 2.47 pieces; now returns 3. Fractional weights and zero demand remain supported. Vitest inventory unit + phase 2 integration suite: 6 passed. Server type check passed after resolving existing workspace-specific dependencies.
+1. Whole-piece buying suggestions complete in 9833bcf. Focused test reproduced 2.47 pieces; now returns 3. Fractional weights and zero demand remain supported. Vitest inventory unit + phase 2 integration suite: 6 passed. Server type check passed after resolving existing workspace-specific dependencies.
 2. Purchase-pack, lead-time and buffer settings, forecast and display.
 3. Unified availability contract, daily cap, reservations, limiting ingredients and manual override.
-4. Manual, Smart Advisory and Automatic Strict policy for all ordering paths. Decide strict handling for legacy dishes without tracked stock.
+4. Manual, Smart Advisory and Automatic Strict policy for all ordering paths. Owner decision: dishes without recipes and daily limits stay on manual availability and show Untracked even in Strict.
 5. Atomic full-cart reservation with immutable recipe snapshots, consumption, reversal, durable recovery and concurrent retries.
 6. Customer menu, staff ordering, checkout, KDS and dashboard integration, affected dishes, deduplicated alerts and post-commit events.
 7. Verify multi-tenant concurrency, legacy database startup, full regression and production build before deployment. Verify exact Render commit, startup, health and authenticated flow.
@@ -24,3 +24,9 @@ Baseline f6d929fc98fdf44daeecdf773e0a52b95c7aa87f. Original workspace has local 
 
 Open. Production has not been changed by this branch.
 
+## Lifecycle decisions
+
+Guest NEW reserves raw stock immediately. Acceptance consumes the reservation without another debit. Rejection releases the original quantities. Staff orders start consumed. Manual mode keeps owner flags and daily caps, skipping automated ingredient deductions. Recover pending work on startup and periodically for interrupted operations where needed. Use transactions for multi-document writes on replica sets. Standalone development cannot guarantee transactional strict mode.
+
+## Alert verification
+The zero-stock Paneer Tikka test initially found no operational alert. It now finds one stable ingredient warning, no leak to the second tenant, and no warning after reconciliation. Ten tests passed across the recipe integration and operational alert suites. Test assertions share the phase 2 integration file with the purchasing iteration.

@@ -252,7 +252,7 @@ export default function RecipesAndInventoryPage() {
 
       {(costingQuery.data?.lowStockIngredients?.length ?? 0) > 0 && (
         <div className="notice" style={{ marginBottom: 14, borderColor: '#f59e0b' }}>
-          <strong>Low stock alert:</strong>{' '}
+          <strong>Ingredients needing attention:</strong>{' '}
           {costingQuery.data!.lowStockIngredients.map((i) => `${i.name} (${i.currentStockQty} ${i.baseUnit})`).join(', ')}
         </div>
       )}

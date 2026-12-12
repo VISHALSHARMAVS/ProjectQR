@@ -1,3 +1,4 @@
+import { inventoryAlerts } from '../utils/inventoryAlerts.js';
 import { Router } from 'express';
 import { requireRoles, requireStaff } from '../middleware/auth.js';
 import { Restaurant } from '../models/Restaurant.js';
@@ -15,12 +16,14 @@ operationalAlertsRouter.get('/', async (req, res) => {
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   const timings = readAlertTimings(restaurant.operationalAlertTimings);
   const now = Date.now();
-  const [tables, orders, requests] = await Promise.all([
+  const showStock = role === 'owner' || role === 'kitchen' || req.staff!.permissions?.canManageStock || req.staff!.permissions?.canEditMenu;
+  const [tables, orders, requests, stock] = await Promise.all([
     DiningTable.find({ restaurantId, active: true }).select('_id label tableType currentVisitId clearedAt needsClearing clearingNeededAt updatedAt').lean(),
     Order.find({ restaurantId, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } })
       .select('_id tableId visitId orderNumber status createdAt estimatedMaxMinutes').lean(),
     role === 'kitchen' ? Promise.resolve([]) : ServiceRequest.find({ restaurantId, status: 'PENDING', type: { $in: ['WAITER', 'BILL'] } })
-      .select('_id tableId type createdAt').lean()
+      .select('_id tableId type createdAt').lean(),
+    showStock ? inventoryAlerts(restaurantId, role === 'kitchen' ? '/dashboard/kitchen' : '/dashboard/recipes') : []
   ]);
   const byTable = new Map(tables.map(t => [String(t._id), t]));
   const alerts: { id: string; kind: AlertKind; title: string; tableLabel: string; elapsedMinutes: number; level: 'initial' | 'reminder' | 'critical'; sequence: number; path: string }[] = [];
@@ -55,7 +58,7 @@ operationalAlertsRouter.get('/', async (req, res) => {
   }
   alerts.sort((a,b) => b.sequence - a.sequence || b.elapsedMinutes - a.elapsedMinutes || a.id.localeCompare(b.id));
   res.set('Cache-Control', 'no-store');
-  res.json({ alerts, timings, serverTime: now });
+  res.json({ alerts: [...alerts, ...stock], timings, serverTime: now });
 });
 operationalAlertsRouter.patch('/settings', requireRoles('owner'), async (req, res) => {
   const parsed = alertTimingsSchema.safeParse(req.body);

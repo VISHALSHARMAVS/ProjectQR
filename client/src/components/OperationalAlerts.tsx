@@ -9,7 +9,7 @@ import type { StaffIdentity } from '../hooks/useStaff';
 type Kind = 'unaccepted' | 'preparation' | 'waiter' | 'bill' | 'clearing';
 type Timings = Record<Kind, [number, number, number]>;
 interface Alert {
-  id: string; kind: Kind; title: string; tableLabel: string; elapsedMinutes: number;
+  id: string; kind: Kind | 'inventory'; title: string; tableLabel: string; elapsedMinutes: number;
   level: 'initial' | 'reminder' | 'critical'; sequence: number; path: string;
 }
 interface Snapshot { alerts: Alert[]; timings: Timings; serverTime: number }
@@ -76,8 +76,8 @@ export default function OperationalAlerts({ identity }: { identity: StaffIdentit
     {expanded && <div style={{ maxHeight: 300, overflowY: 'auto', marginTop: 8 }}>
       {!alerts.length && <p className="muted">No outstanding operational alerts.</p>}
       {alerts.map(a => <div key={a.id} style={{ padding: '8px 0', borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div><strong>{a.tableLabel}: {a.title}</strong><div className="muted">{a.elapsedMinutes} min{a.kind === 'preparation' ? ' over ETA' : ' waiting'} · {a.level === 'critical' && ['owner','manager'].includes(identity.user.role) ? 'Manager escalation' : a.level}</div></div>
-        <Link className="btn secondary small" to={a.path}>Open task</Link>
+        <div><strong>{a.tableLabel}: {a.title}</strong>{a.kind !== 'inventory' && <div className="muted">{a.elapsedMinutes} min{a.kind === 'preparation' ? ' over ETA' : ' waiting'} · {a.level === 'critical' && ['owner','manager'].includes(identity.user.role) ? 'Manager escalation' : a.level}</div>}</div>
+        {a.path !== location.pathname && <Link className="btn secondary small" to={a.path}>{a.kind === 'inventory' ? 'View stock' : 'Open task'}</Link>}
       </div>)}
     </div>}
     {edit && <form onSubmit={e => { e.preventDefault(); save.mutate(edit); }} style={{ marginTop: 12 }}>

@@ -187,7 +187,7 @@ export function playComplaintAlertChime(): void {
 
 
 // Distinct alert patterns for overdue orders and table cleaning.
-export function playOperationalAlert(kind: 'unaccepted' | 'preparation' | 'clearing' | 'waiter' | 'bill', critical = false): void {
+export function playOperationalAlert(kind: 'inventory' | 'unaccepted' | 'preparation' | 'clearing' | 'waiter' | 'bill', critical = false): void {
   if (kind === 'waiter' || kind === 'bill') { playWaiterCallAlert(); return; }
   try {
     const ctx = getAudioContext();
