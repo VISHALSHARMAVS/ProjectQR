@@ -129,8 +129,15 @@ describe.skipIf(process.env.MESA_GATE0_REGRESSION !== '1')('Gate 0 regressions',
       description: '', variants: [], addons: [], nutrition: { caloriesKcal: 240, proteinG: null },
       translations: { hi: { name: 'Toast', description: '' }, mr: { name: 'Bread' } }
     });
-    expect((await fixture.owner.patch(`/api/menu/${item}`).send({ dailyStock: 3 }).expect(200)).body.item.available).toBe(true);
-    expect((await fixture.owner.patch(`/api/menu/${item}`).send({ dailyStock: 0 }).expect(200)).body.item.available).toBe(false);
+    // Restocking must preserve the explicit pause above. Only the owner can resume sales.
+    const patch = async (body: Record<string, unknown>) =>
+      (await fixture.owner.patch(`/api/menu/${item}`).send(body).expect(200)).body.item;
+    expect(await patch({ dailyStock: 3 })).toMatchObject({ available: false, dailyStock: 3 });
+    expect(await patch({ available: true })).toMatchObject({ available: true, manualAvailable: true });
+    expect(await patch({ dailyStock: 0 })).toMatchObject({ available: false, manualAvailable: true, reason: 'DAILY_LIMIT' });
+    expect(await patch({ dailyStock: 3 })).toMatchObject({ available: true, manualAvailable: true });
+    expect((await fixture.owner.patch(`/api/menu/${item}/stock`).send({ dailyStock: 0 }).expect(200)).body.item)
+      .toMatchObject({ available: false, manualAvailable: true });
   });
 
   it('C1 keeps omitted category fields and accepts explicit false and empty text', async () => {

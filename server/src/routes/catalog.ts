@@ -399,13 +399,14 @@ menuRouter.patch('/:id/availability', requirePermission('canManageStock'), async
   if (!existing) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
   existing.available = parsed.data.available;
   await existing.save();
+  const [updated] = await menuAvailability(req.staff!.restaurantId, [existing.toObject()], false);
   const socket = getOrderSocket();
   socket?.to(`restaurant:${req.staff!.restaurantId}`).emit('menu:item_updated', {
     id: String(existing._id),
-    available: existing.available,
+    available: updated!.available,
     dailyStock: existing.dailyStock
   });
-  res.json({ item: existing });
+  res.json({ item: updated });
 });
 menuRouter.patch('/:id/stock', requirePermission('canManageStock'), async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item identifier.');
@@ -422,13 +423,14 @@ menuRouter.patch('/:id/stock', requirePermission('canManageStock'), async (req, 
   );
   if (!item) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
 
+  const [updated] = await menuAvailability(req.staff!.restaurantId, [item.toObject()], false);
   const socket = getOrderSocket();
   socket?.to(`restaurant:${req.staff!.restaurantId}`).emit('menu:item_updated', {
     id: String(item._id),
-    available: item.available,
+    available: updated!.available,
     dailyStock: item.dailyStock
   });
-  res.json({ item });
+  res.json({ item: updated });
 });
 menuRouter.post('/', requirePermission('canEditMenu'), async (req, res) => {
   const parsed = menuInput.safeParse(req.body);
@@ -437,7 +439,7 @@ menuRouter.post('/', requirePermission('canEditMenu'), async (req, res) => {
   if (!category) throw new AppError(400, 'INVALID_CATEGORY', 'Choose a category belonging to this restaurant.');
   const data = { ...parsed.data };
   const item = await MenuItem.create({ ...data, restaurantId: req.staff!.restaurantId });
-  res.status(201).json({ item });
+  res.status(201).json({ item: (await menuAvailability(req.staff!.restaurantId, [item.toObject()], false))[0] });
 });
 menuRouter.patch('/:id', requirePermission('canEditMenu'), async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item identifier.');
@@ -459,7 +461,7 @@ menuRouter.patch('/:id', requirePermission('canEditMenu'), async (req, res) => {
   if (parsed.data.pricePaise !== undefined && item.masterItemId) {
     await recordMasterPriceFeedback(item.masterItemId, item.pricePaise);
   }
-  res.json({ item });
+  res.json({ item: (await menuAvailability(req.staff!.restaurantId, [item.toObject()], false))[0] });
 });
 menuRouter.delete('/:id', requirePermission('canEditMenu'), async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item identifier.');
@@ -474,5 +476,5 @@ menuRouter.post('/:id/image', requirePermission('canEditMenu'), upload.single('i
   if (!item) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
   item.imageUrl = await saveMenuImage(req.file.buffer);
   await item.save();
-  res.json({ item });
+  res.json({ item: (await menuAvailability(req.staff!.restaurantId, [item.toObject()], false))[0] });
 });

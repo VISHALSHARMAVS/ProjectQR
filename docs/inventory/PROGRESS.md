@@ -45,3 +45,13 @@ The strict standalone guard is ef5403d. An absolute tolerance produced ten porti
 
 ## Staff wording
 Shared calculation landed in bf1593d. The UI review found a remaining In stock badge alongside advisory warnings. Both client tests failed before correcting the shared labels. All 14 client tests and client type checking passed after the change. Staff now see sale status, daily balance, recipe portions, limiting ingredient, manual pause or untracked status.
+
+## Menu write responses and restocking
+Staff wording is f45b869. Gate 0 initially returned 143 passes and one obsolete expectation that restocking reopens a deliberately paused item. Owner pauses take priority. Replaced that expectation with checks covering pause, explicit reopening, exhaustion and restocking. The expanded test failed because PATCH omitted manualAvailable. Menu mutations and staff socket updates now return the same effective availability as the list. Gate 0 passed on rerun. Legacy records already saved as unavailable stay paused until explicitly reopened because prior intent cannot be inferred safely.
+
+Production build, lint and 14 client tests passed. The first full rerun passed 142 tests but the test database timed out starting for two ETA cases. Both passed in the next serial run. Render confirmed TryMesa, main, f6d929f and the authenticated test restaurant displayed 2.47 pcs for Ladi Pav before release.
+
+Rollback guidance
+- Before reverting, pause new checkouts and finish or reconcile outstanding RESERVED orders using this version. Older builds cannot release these snapshots. Keep the inventory ledger and order data intact.
+- Restore the prior Render release f6d929f if necessary. Verify database health, order access, daily limits and ingredient balances. No destructive migrations or index replacements.
+- Replica sets provide transactional recovery. Standalone development has process-local compensation only. Strict tracked checkout refuses standalone storage. Do not use standalone storage for production.
