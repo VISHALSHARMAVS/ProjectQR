@@ -176,6 +176,15 @@ describe('restaurant-to-kitchen ordering workflow', () => {
     const customerReady = waitForSocketEvent(customerSocket, 'connection:ready');
     customerSocket.connect();
     await customerReady;
+    const staffInventory = waitForSocketEvent(staffSocketA, 'inventory:changed');
+    const guestInventory = waitForSocketEvent(customerSocket, 'inventory:changed');
+    const foreignUpdates: unknown[] = [];
+    staffSocketB.on('inventory:changed', payload => foreignUpdates.push(payload));
+    await ownerA.post('/api/recipes/ingredients').send({
+      name: 'Kitchen flour', baseUnit: 'g', currentStockQty: 1000
+    }).expect(201);
+    expect(await Promise.all([staffInventory, guestInventory])).toEqual([undefined, undefined]);
+    expect(foreignUpdates).toHaveLength(0);
     const customerSession = await customer.get('/api/customer/session').query({ token: tokenA }).expect(200);
     expect(customerSession.body.restaurant.showNutritionOnMenu).toBe(true);
     await customer.get('/api/customer/session').query({ token: tokenB }).expect(403);

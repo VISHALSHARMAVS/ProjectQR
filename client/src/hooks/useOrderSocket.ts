@@ -33,6 +33,20 @@ export function useOrderSocket(
       if (seenEvents.size > 250) seenEvents.delete(seenEvents.values().next().value!);
       return true;
     };
+    const refreshInventory = () => {
+      for (const key of ['customer-menu', 'staff-menu', 'staff-menu-items', 'recipes-ingredients',
+        'recipes-costing', 'recipes-ledger', 'inventory-intelligence', 'operational-alerts']) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    };
+    let inventoryTimer: ReturnType<typeof setTimeout> | undefined;
+    socket.on('inventory:changed', () => {
+      if (inventoryTimer) return;
+      inventoryTimer = setTimeout(() => {
+        inventoryTimer = undefined;
+        refreshInventory();
+      }, 200);
+    });
     const sync = (): void => {
       void queryClient.invalidateQueries({ queryKey: ['customer-session'] });
       void queryClient.invalidateQueries({ queryKey: ['customer-order'] });
@@ -47,6 +61,7 @@ export function useOrderSocket(
     };
     socket.on('connection:ready', () => {
       setConnected(true);
+      refreshInventory();
       sync();
     });
     const offline = () => setConnected(false);
@@ -95,6 +110,7 @@ export function useOrderSocket(
     });
     socket.connect();
     return () => {
+      clearTimeout(inventoryTimer);
       socket.off('disconnect', offline);
       socket.disconnect();
     };

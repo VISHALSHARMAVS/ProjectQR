@@ -30,3 +30,6 @@ Guest NEW reserves raw stock immediately. Acceptance consumes the reservation wi
 
 ## Alert verification
 The zero-stock Paneer Tikka test initially found no operational alert. It now finds one stable ingredient warning, no leak to the second tenant, and no warning after reconciliation. Ten tests passed across the recipe integration and operational alert suites. Test assertions share the phase 2 integration file with the purchasing iteration.
+
+## Live menu updates
+Alerts landed in 9ad5022. Purchase calculation and controls landed in 2cf1955 and 2900109. The Socket.io integration test timed out before implementation. It now passes for authenticated staff and customer sockets, without sending any ingredient payload or event to another restaurant. Reconnect invalidates menu queries. Burst updates are grouped over 200 ms.

@@ -160,12 +160,46 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     )).toBe(true);
   });
 
+  it('plans whole packs from net demand and keeps buying settings tenant scoped', async () => {
+    const { owner } = await setupRestaurant('buying');
+    const other = await setupRestaurant('buying-other');
+    const { body: { ingredient } } = await owner.post('/api/recipes/ingredients')
+      .send({ name: 'Eggs', baseUnit: 'pcs', currentStockQty: 4 }).expect(201);
+    const path = '/api/recipes/ingredients/' + ingredient._id + '/threshold';
+    const settings = { lowStockThresholdQty: 3, leadTimeDays: 2, safetyStockQty: 1, purchasePackQty: 6 };
+    await other.owner.patch(path).send(settings).expect(404);
+    await owner.patch(path).send({ ...settings, purchasePackQty: 2.5 }).expect(400);
+    await owner.patch(path).send(settings).expect(200);
+    await owner.patch(path).send({ lowStockThresholdQty: 4 }).expect(200);
+    const { IngredientStockLedger } = await import('./models/RecipeAndInventory.js');
+    const entry = { restaurantId: ingredient.restaurantId, restaurantIngredientId: ingredient._id, balanceAfterQty: 4 };
+    await IngredientStockLedger.create([
+      { ...entry, type: 'ORDER_CONSUMPTION', deltaBaseQty: -90 },
+      { ...entry, type: 'ORDER_ROLLBACK', deltaBaseQty: 30 },
+      { ...entry, type: 'WASTAGE', deltaBaseQty: -10 }
+    ]);
+    const overview = await owner.get('/api/recipes/inventory-intelligence').expect(200);
+    expect(overview.body.ingredients.find((r: {id:string}) => r.id === ingredient._id))
+      .toMatchObject({ ...settings, lowStockThresholdQty: 4, averageDailyUse: 2, reorderQty: 18, packCount: 3 });
+  });
+
   it('reports shortages, serving capacity and reconciles physical stock with a reason', async () => {
     const a = await setupRestaurant('smart-inventory');
     const b = await setupRestaurant('smart-other');
     const item = await a.owner.post('/api/recipes/ingredients').send({name:'Smart Oil',baseUnit:'ml',currentStockQty:0,lowStockThresholdQty:0,costPerBaseUnitPaise:10}).expect(201);
     const id = item.body.ingredient._id;
     await a.owner.put('/api/recipes/menu/'+a.menuItemId).send({yieldServings:1,ingredients:[{restaurantIngredientId:id,quantity:20,unit:'ml',wastagePercent:0}]}).expect(200);
+    const readAlerts = async (restaurant: typeof a) => {
+      const response = await restaurant.owner.get('/api/restaurant/operational-alerts').expect(200);
+      return response.body.alerts.filter((entry: { kind: string }) => entry.kind === 'inventory');
+    };
+    const alerts = await readAlerts(a);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ id: 'inventory:' + id, sequence: 2, path: '/dashboard/recipes' });
+    expect(alerts[0].title).toContain('Smart Oil');
+    expect(alerts[0].title).toContain('Paneer Tikka');
+    expect(await readAlerts(a)).toEqual(alerts);
+    expect(await readAlerts(b)).toHaveLength(0);
     const overview = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
     expect(overview.body.ingredients.find((x: {id:string})=>x.id===id)).toMatchObject({status:'OUT',currentStockQty:0});
     expect(overview.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:0});
@@ -173,6 +207,7 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     await a.owner.post('/api/recipes/ingredients/'+id+'/stock').send({type:'PURCHASE',quantity:1,unit:'kg'}).expect(400);
     await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:500,expectedQty:0,note:'Physical count'}).expect(200);
     await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:100,expectedQty:0,note:'Stale count'}).expect(409);
+    expect(await readAlerts(a)).toHaveLength(0);
     const after = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
     expect(after.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:25});
     const ledger=await a.owner.get('/api/recipes/ledger').expect(200);

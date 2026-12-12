@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
+import { useOrderSocket } from '../hooks/useOrderSocket';
 import { api } from '../lib/api';
 import { enableAlertAudio, playOperationalAlert } from '../lib/audio';
 import { showStaffNotification } from '../hooks/useStaffAlertAudio';
@@ -21,6 +22,8 @@ function loadSeen(key: string): Record<string, number> {
 export default function OperationalAlerts({ identity }: { identity: StaffIdentity }) {
   const queryClient = useQueryClient();
   const location = useLocation();
+  // Other staff screens already subscribe for their own order and service actions.
+  useOrderSocket(!['/dashboard/orders', '/dashboard/floor-map', '/dashboard/kitchen', '/dashboard/reviews'].includes(location.pathname));
   const storageKey = 'mesa-operational-alerts:' + identity.restaurant.id + ':' + identity.user.id;
   const seenRef = useRef<Record<string, number>>({});
   const [expanded, setExpanded] = useState(false);

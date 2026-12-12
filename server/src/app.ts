@@ -192,6 +192,21 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
   });
 
   app.use('/api', globalApiRateLimit);
+  // Publish a signal only. Each device reloads its own authorized menu after the write.
+  app.use((req, res, next) => {
+    const orderChange = /^\/api\/(customer|restaurant)\/orders\/?$/.test(req.path) ||
+      (/^\/api\/restaurant\/orders\/[^/]+\/status$/.test(req.path) && req.body?.status === 'REJECTED');
+    const catalogChange = /^\/api\/(recipes|menu|categories|master-menu|catalog-intel|restaurant\/settings)(\/|$)/.test(req.path);
+    if ((orderChange || catalogChange) && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
+      res.once('finish', () => {
+        const tenant = req.customer?.restaurantId ?? req.staff?.restaurantId;
+        if (tenant && res.statusCode >= 200 && res.statusCode < 300) {
+          io.to('inventory:' + tenant).emit('inventory:changed');
+        }
+      });
+    }
+    next();
+  });
   app.use('/api/webhooks', webhooksRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/public', publicApiRateLimit, publicRouter);
@@ -267,6 +282,7 @@ export function createApplication(sessionStore?: Store): ProjectQrApplication {
     const principal = socket.data.principal as
       | { type: 'staff'; userId: string; restaurantId: string }
       | { type: 'customer'; customerSessionId: string; tableId: string; restaurantId: string; tabId: string };
+    socket.join('inventory:' + principal.restaurantId);
     if (principal.type === 'staff') {
       socket.join(`restaurant:${principal.restaurantId}`);
     } else {
