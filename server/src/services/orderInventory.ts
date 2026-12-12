@@ -75,6 +75,11 @@ export async function placeOrderWithInventory(order: CheckoutOrder) {
       .select('name dailyStock').session(session).lean();
     if (menu.length !== ids.size) throw new AppError(409, 'ITEM_UNAVAILABLE', 'One or more items are no longer available.');
     const { strict, ingredients } = await planIngredients(order, session);
+    const tracksStock = ingredients.length > 0 || menu.some(item => item.dailyStock != null);
+    if (strict && tracksStock && !session) {
+      throw new AppError(503, 'STOCK_TRANSACTIONS_REQUIRED',
+        'Automatic Strict needs a MongoDB replica set. Ask the restaurant to check inventory settings.');
+    }
     const daily = await decrementOrderStock({
       restaurantId, items: lines, menuItemMap: new Map(menu.map(item => [String(item._id), item])), session
     });

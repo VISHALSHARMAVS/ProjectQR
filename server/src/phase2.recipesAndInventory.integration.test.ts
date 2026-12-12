@@ -215,6 +215,12 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     const expected = { possibleServings: 25, sellableQty: 3, inventoryMode: 'AUTOMATIC_STRICT', available: true };
     expect(dashboard.body.dishes[0]).toMatchObject(expected);
     expect(menu.body.items[0]).toMatchObject(expected);
+    // A standalone server cannot commit an order and stock changes together.
+    const blocked = await a.owner.post('/api/restaurant/orders').send({
+      tableId: a.tableId, items: [{ menuItemId: a.menuItemId, quantity: 1 }]
+    }).expect(503);
+    expect(blocked.body.error.code).toBe('STOCK_TRANSACTIONS_REQUIRED');
+    expect((await a.owner.get('/api/menu')).body.items[0].sellableQty).toBe(3);
     await a.owner.patch('/api/menu/' + a.menuItemId).send({ available: false }).expect(200);
     const stopped = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
     expect(stopped.body.dishes[0]).toMatchObject({ available: false, sellableQty: 0, reason: 'MANUAL_OFF' });
