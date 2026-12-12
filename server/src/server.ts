@@ -1,3 +1,4 @@
+import { recoverPendingInventory } from './services/orderInventory.js';
 import mongoose from 'mongoose';
 import session from 'express-session';
 import { connectDatabase } from './config/database.js';
@@ -19,6 +20,17 @@ async function main(): Promise<void> {
   await ensureDefaultSubscriptionPlan();
   await ensureStarterMasterCatalog();
   if (memoryMongo) console.info('Using disposable in-memory MongoDB; data will be discarded when the server stops.');
+
+  const recoverInventory = async () => {
+    try {
+      await recoverPendingInventory();
+    } catch (error) {
+      console.error('[Inventory] Recovery failed', error);
+    }
+  };
+  await recoverInventory();
+  const recoveryTimer = setInterval(() => void recoverInventory(), 5 * 60_000);
+  recoveryTimer.unref();
 
   const { httpServer, io } = createApplication(memoryMongo ? new session.MemoryStore() : undefined);
 
@@ -56,6 +68,7 @@ async function main(): Promise<void> {
   const shutdown = (): void => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(recoveryTimer);
     const forceExit = setTimeout(() => process.exit(1), 10_000);
     forceExit.unref();
     void (async () => {

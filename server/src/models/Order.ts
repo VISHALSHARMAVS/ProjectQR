@@ -27,7 +27,21 @@ const statusEventSchema = new Schema({
   note: { type: String, trim: true, maxlength: 300, default: '' }
 }, { _id: false });
 
+const inventorySnapshotSchema = new Schema({
+  daily: { type: [new Schema({
+    menuItemId: { type: String, required: true },
+    quantity: { type: Number, required: true }
+  }, { _id: false })], default: [] },
+  ingredients: { type: [new Schema({
+    restaurantIngredientId: { type: String, required: true },
+    quantity: { type: Number, required: true },
+    unitCostPaise: { type: Number, required: true }
+  }, { _id: false })], default: [] }
+}, { _id: false });
+
 const orderSchema = new Schema({
+  inventorySnapshot: { type: inventorySnapshotSchema, select: false, immutable: true, default: null },
+  inventoryState: { type: String, enum: ['RESERVED', 'CONSUMED', 'RELEASED'], default: null },
   restaurantId: { type: Schema.Types.ObjectId, ref: 'Restaurant', required: true, index: true },
   tableId: { type: Schema.Types.ObjectId, ref: 'DiningTable', required: true },
   visitId: { type: String, default: null, index: true },

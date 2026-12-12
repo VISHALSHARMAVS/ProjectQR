@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose';
 import type { Server as SocketServer } from 'socket.io';
 import { MenuItem, type MenuItemDoc } from '../models/MenuItem.js';
 import { AppError } from './errors.js';
@@ -10,7 +11,6 @@ export interface StockOrderLine {
 export interface DecrementedStockEntry {
   menuItemId: string;
   quantity: number;
-  flippedUnavailable: boolean;
 }
 
 /** Aggregate total requested quantity per menuItemId across multiple order lines. */
@@ -26,17 +26,14 @@ export function aggregateOrderQuantities(items: StockOrderLine[]): Map<string, n
 export async function rollbackOrderStock(
   restaurantId: string | import('mongoose').Types.ObjectId,
   decremented: DecrementedStockEntry[],
-  socket?: SocketServer | null
+  socket?: SocketServer | null,
+  session?: ClientSession | null
 ): Promise<void> {
   for (const entry of decremented) {
-    const update: Record<string, unknown> = { $inc: { dailyStock: entry.quantity } };
-    if (entry.flippedUnavailable) {
-      update.$set = { available: true };
-    }
     const restored = await MenuItem.findOneAndUpdate(
       { _id: entry.menuItemId, restaurantId, dailyStock: { $ne: null } },
-      update,
-      { returnDocument: 'after' }
+      { $inc: { dailyStock: entry.quantity } },
+      { returnDocument: 'after', session }
     ).select('_id available dailyStock').lean();
     if (restored && socket) {
       socket.to(`restaurant:${restaurantId}`).emit('menu:item_updated', {
@@ -51,13 +48,14 @@ export async function rollbackOrderStock(
 /**
  * Atomically decrement dailyStock for tracked menu items in an order.
  * Items with `dailyStock === null` are unlimited and skipped.
- * When `dailyStock` reaches 0, `available` is automatically set to `false`.
+ * A sold-out dish retains the owner's manual availability flag.
  */
 export async function decrementOrderStock(params: {
   restaurantId: string | import('mongoose').Types.ObjectId;
   items: StockOrderLine[];
   menuItemMap: Map<string, Pick<MenuItemDoc, '_id' | 'name'> & { dailyStock?: number | null }>;
   socket?: SocketServer | null;
+  session?: ClientSession | null;
 }): Promise<DecrementedStockEntry[]> {
   const totals = aggregateOrderQuantities(params.items);
   const decremented: DecrementedStockEntry[] = [];
@@ -77,13 +75,13 @@ export async function decrementOrderStock(params: {
         dailyStock: { $gte: totalQty }
       },
       { $inc: { dailyStock: -totalQty } },
-      { returnDocument: 'after' }
+      { returnDocument: 'after', session: params.session }
     ).select('_id name available dailyStock').lean();
 
     if (!updated) {
-      await rollbackOrderStock(params.restaurantId, decremented, params.socket);
+      if (!params.session) await rollbackOrderStock(params.restaurantId, decremented, params.socket);
       const latest = await MenuItem.findOne({ _id: menuItemId, restaurantId: params.restaurantId })
-        .select('name dailyStock available')
+        .select('name dailyStock available').session(params.session ?? null)
         .lean();
       const remaining = latest?.dailyStock;
       const itemName = latest?.name ?? menuItem.name;
@@ -96,26 +94,11 @@ export async function decrementOrderStock(params: {
       throw new AppError(409, 'ITEM_UNAVAILABLE', `${itemName} is no longer available.`);
     }
 
-    let flippedUnavailable = false;
-    let finalAvailable = updated.available;
-    const remainingAfter = updated.dailyStock ?? null;
-    if (remainingAfter !== null && remainingAfter <= 0) {
-      const zeroUpdate = await MenuItem.findOneAndUpdate(
-        { _id: menuItemId, restaurantId: params.restaurantId, dailyStock: { $lte: 0 } },
-        { $set: { dailyStock: 0, available: false } },
-        { returnDocument: 'after' }
-      ).select('_id available dailyStock').lean();
-      if (zeroUpdate) {
-        flippedUnavailable = true;
-        finalAvailable = zeroUpdate.available;
-      }
-    }
-
-    decremented.push({ menuItemId, quantity: totalQty, flippedUnavailable });
+    decremented.push({ menuItemId, quantity: totalQty });
     socketUpdates.push({
       id: String(updated._id),
-      available: finalAvailable,
-      dailyStock: remainingAfter !== null && remainingAfter <= 0 ? 0 : remainingAfter
+      available: updated.available && updated.dailyStock !== 0,
+      dailyStock: updated.dailyStock ?? null
     });
   }
 

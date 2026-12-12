@@ -284,7 +284,7 @@ connectRouter.post('/partner/order-status', requirePartnerPosKey, async (req, re
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, restaurantId: integration.restaurantId, status: order.status },
     {
-      $set: { status: nextStatus },
+      $set: { status: nextStatus, ...(order.inventoryState === 'RESERVED' ? { inventoryState: 'CONSUMED' } : {}) },
       $push: { statusHistory: { status: nextStatus, at: new Date(), note: 'Updated via Partner POS API' } }
     },
     { returnDocument: 'after' }

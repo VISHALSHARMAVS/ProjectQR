@@ -12,11 +12,10 @@ import { PaytmAdapter, resolvePaymentAdapter } from '../services/paymentAdapters
 import { AppError } from '../utils/errors.js';
 import { calculateSubtotal, nextOrderStatus, resolveMenuItemLinePricing } from '../utils/orderRules.js';
 import { buildCartSnapshotSignature } from '../utils/cartIdentity.js';
-import { decrementOrderStock, rollbackOrderStock } from '../utils/stockControl.js';
+import { placeOrderWithInventory, updateOrderWithInventory } from '../services/orderInventory.js';
 import { recordMasterOrders } from '../utils/masterCatalogLearner.js';
 import { estimateOrderEtaRange, recordCompletedPrepTime } from '../utils/prepTimeLearner.js';
 import { recordOrderPairings } from '../utils/cartUpsellLearner.js';
-import { deductRecipeInventoryForOrder } from '../utils/recipeEngine.js';
 import { enqueuePosEvent } from '../utils/posConnect.js';
 import { objectIdSchema } from '../utils/validation.js';
 import { tenantFilter } from '../utils/tenant.js';
@@ -228,30 +227,8 @@ customerOrders.post('/', async (req, res) => {
     throw new AppError(409, 'CART_ALREADY_ORDERED', 'This shared cart was just ordered by your tablemate.');
   }
 
-  let decrementedStock: Awaited<ReturnType<typeof decrementOrderStock>> = [];
   let order: InstanceType<typeof Order>;
   try {
-    decrementedStock = await decrementOrderStock({
-      restaurantId,
-      items: parsed.data.items,
-      menuItemMap: itemMap as Map<string, { _id: import('mongoose').Types.ObjectId; name: string; dailyStock: number | null }>,
-      socket: orderSocket
-    });
-
-    const tableGuard = await DiningTable.findOneAndUpdate(
-      {
-        _id: table._id,
-        restaurantId,
-        active: true,
-        ...(visitId !== null ? { currentVisitId: visitId } : {})
-      },
-      { $inc: { stateVersion: 1 }, $set: { needsClearing: false, clearingNeededAt: null } },
-      { returnDocument: 'after' }
-    );
-    if (!tableGuard) {
-      throw new AppError(409, 'TABLE_VACATED', 'This table visit was closed. Please scan the table QR code again.');
-    }
-
     const eta = estimateOrderEtaRange(menuItems, activeKitchenOrders);
     const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
     order = new Order({
@@ -271,11 +248,8 @@ customerOrders.post('/', async (req, res) => {
       estimatedMaxMinutes: eta.estimatedMaxMinutes,
       extraPrepMinutes: 0
     });
-    await order.save();
+    await placeOrderWithInventory(order);
   } catch (error) {
-    if (decrementedStock.length) {
-      await rollbackOrderStock(restaurantId, decrementedStock, orderSocket);
-    }
     if (claimedCartId && checkoutClaimKey) {
       await TableCart.updateOne(
         { _id: claimedCartId, 'activeCheckout.claimKey': checkoutClaimKey },
@@ -283,7 +257,8 @@ customerOrders.post('/', async (req, res) => {
       );
     }
     const duplicateError = error && typeof error === 'object' && 'code' in error && error.code === 11000;
-    if (!duplicateError) throw error;
+    // A competing retry may have taken the last serving before our transaction retried.
+    if (!duplicateError && !(error instanceof AppError && error.status === 409)) throw error;
     const existing = await Order.findOne(
       checkoutClaimKey
         ? { $or: [{ customerSessionId: sessionId, idempotencyKey: parsed.data.idempotencyKey }, { restaurantId, checkoutClaimKey }] }
@@ -313,11 +288,6 @@ customerOrders.post('/', async (req, res) => {
     }))
   );
   void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
-  void deductRecipeInventoryForOrder({
-    restaurantId,
-    orderId: order._id,
-    items: snapshotItems.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity }))
-  }).catch(error => console.error('[Mesa] Recipe inventory deduction failed for order', String(order._id), error));
 
   if (claimedCartId && checkoutClaimKey && claimedGeneration !== null) {
     await TableCart.updateOne(
@@ -536,13 +506,6 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     };
   });
 
-  const decrementedStock = await decrementOrderStock({
-    restaurantId,
-    items: parsed.data.items,
-    menuItemMap: itemMap as unknown as Map<string, { _id: import('mongoose').Types.ObjectId; name: string; dailyStock: number | null }>,
-    socket: orderSocket
-  });
-
   const subtotalPaise = calculateSubtotal(snapshotItems.map((item) => ({ pricePaise: item.unitPricePaise, quantity: item.quantity })));
   const activeKitchenOrders = await Order.countDocuments({ restaurantId, status: { $in: ['NEW', 'ACCEPTED', 'PREPARING'] } });
   const staffEta = estimateOrderEtaRange(menuItems, activeKitchenOrders);
@@ -568,16 +531,7 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     extraPrepMinutes: 0
   });
 
-  await DiningTable.updateOne(
-    { _id: table._id, restaurantId },
-    { $inc: { stateVersion: 1 }, $set: { needsClearing: false, clearingNeededAt: null } }
-  );
-  try {
-    await order.save();
-  } catch (error) {
-    await rollbackOrderStock(restaurantId, decrementedStock, orderSocket);
-    throw error;
-  }
+  await placeOrderWithInventory(order);
   const response = serializeOrder(order as unknown as OrderDoc, { label: table.label, needsClearing: Boolean(table.needsClearing) });
   void recordMasterOrders(
     parsed.data.items.map((requested) => ({
@@ -586,11 +540,6 @@ restaurantOrders.post('/', requirePermission('canPunchOrders'), async (req, res)
     }))
   );
   void recordOrderPairings(restaurantId, parsed.data.items.map((i) => i.menuItemId));
-  void deductRecipeInventoryForOrder({
-    restaurantId,
-    orderId: order._id,
-    items: snapshotItems.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity }))
-  }).catch(error => console.error('[Mesa] Recipe inventory deduction failed for order', String(order._id), error));
 
   orderSocket?.to(`restaurant:${restaurantId}`).emit('order:new', response);
   void enqueuePosEvent({
@@ -617,7 +566,7 @@ restaurantOrders.patch('/:id/status', async (req, res) => {
   const status = nextOrderStatus(current.status, parsed.data.status as OrderStatus);
   if (status === 'REJECTED' && !parsed.data.rejectionReason) throw new AppError(400, 'REJECTION_REASON_REQUIRED', 'Add a short reason for rejecting this order.');
   const now = new Date();
-  const updated = await Order.findOneAndUpdate(
+  const updated = await updateOrderWithInventory(req.staff!.restaurantId, async session => Order.findOneAndUpdate(
     tenantFilter(req.staff!.restaurantId, { _id: current._id, status: current.status }),
     {
       $set: {
@@ -633,8 +582,8 @@ restaurantOrders.patch('/:id/status', async (req, res) => {
       },
       $push: { statusHistory: { status, at: now, note: status === 'REJECTED' ? parsed.data.rejectionReason : '' } }
     },
-    { returnDocument: 'after' }
-  ) as unknown as OrderDoc | null;
+    { returnDocument: 'after', session }
+  ).select('+inventorySnapshot')) as unknown as OrderDoc | null;
   if (!updated) throw new AppError(409, 'ORDER_CHANGED', 'This order changed. Refresh the order and try again.');
   if (status === 'READY') {
     void recordCompletedPrepTime(updated, now);

@@ -1,9 +1,5 @@
 import type { Types } from 'mongoose';
-import { withInventoryWrite } from './inventoryWrite.js';
 import {
-  IngredientStockLedger,
-  Recipe,
-  RestaurantIngredient,
   type IngredientUnit,
   type RestaurantIngredientDoc
 } from '../models/RecipeAndInventory.js';
@@ -81,57 +77,24 @@ export function computeRecipeMetrics(
   };
 }
 
-/**
- * Deducts recipe-linked ingredient inventory when an order is placed.
- * Non-blocking for dishes without recipes so existing QR ordering stays 100% compatible.
- */
-export async function deductRecipeInventoryForOrder(params: {
-  restaurantId: string | Types.ObjectId;
-  orderId: string | Types.ObjectId;
-  items: { menuItemId: string | Types.ObjectId; quantity: number }[];
-}): Promise<void> {
-  const menuIds = params.items.map((i) => i.menuItemId);
-  const recipes = await Recipe.find({
-    restaurantId: params.restaurantId,
-    menuItemId: { $in: menuIds }
-  }).lean();
-  if (!recipes.length) return;
 
-  const recipeByMenuId = new Map(recipes.map((r) => [String(r.menuItemId), r]));
-  const totalDeductions = new Map<string, number>();
-
-  for (const item of params.items) {
-    const recipe = recipeByMenuId.get(String(item.menuItemId));
+export function cartRequirements(
+  items: { menuItemId: Types.ObjectId; quantity: number }[],
+  recipes: { menuItemId: Types.ObjectId; yieldServings: number; ingredients: {
+    restaurantIngredientId: Types.ObjectId; baseQty: number; wastagePercent?: number
+  }[] }[]
+) {
+  const byDish = new Map(recipes.map(recipe => [String(recipe.menuItemId), recipe]));
+  const required = new Map<string, number>();
+  for (const item of items) {
+    const recipe = byDish.get(String(item.menuItemId));
     if (!recipe) continue;
-    const yieldDiv = Math.max(0.1, recipe.yieldServings || 1);
     for (const line of recipe.ingredients) {
-      const wastageFactor = 1 + Math.min(80, Math.max(0, line.wastagePercent ?? 0)) / 100;
-      const delta = (line.baseQty * wastageFactor * item.quantity) / yieldDiv;
-      const key = String(line.restaurantIngredientId);
-      totalDeductions.set(key, (totalDeductions.get(key) ?? 0) + delta);
+      const factor = 1 + Math.min(80, Math.max(0, line.wastagePercent ?? 0)) / 100;
+      const quantity = line.baseQty * factor * item.quantity / Math.max(0.1, recipe.yieldServings || 1);
+      const id = String(line.restaurantIngredientId);
+      if (quantity > 0) required.set(id, (required.get(id) ?? 0) + quantity);
     }
   }
-
-  await withInventoryWrite(String(params.restaurantId), async session => {
-    // A previously recorded order/ingredient pair must never deduct twice.
-    const existing = await IngredientStockLedger.find({restaurantId:params.restaurantId,orderId:params.orderId,type:'ORDER_CONSUMPTION'}).select('restaurantIngredientId').session(session).lean();
-    const processed = new Set(existing.map(x=>String(x.restaurantIngredientId)));
-    for (const [ingId, qty] of totalDeductions.entries()) {
-      const rounded = Math.round(qty * 100) / 100;
-      if (rounded <= 0 || processed.has(ingId)) continue;
-      const updated = await RestaurantIngredient.findOneAndUpdate(
-        { _id: ingId, restaurantId: params.restaurantId },
-        { $inc: { currentStockQty: -rounded } },
-        { returnDocument: 'after', ...(session ? {session} : {}) }
-      ).lean();
-      if (updated) {
-        await IngredientStockLedger.create([{
-          restaurantId: params.restaurantId, restaurantIngredientId: updated._id, type: 'ORDER_CONSUMPTION',
-          deltaBaseQty: -rounded, balanceAfterQty: updated.currentStockQty,
-          unitCostPaise: updated.costPerBaseUnitPaise,
-          orderId: params.orderId, note: 'Auto-deducted on order'
-        }],session ? {session} : {});
-      }
-    }
-  });
+  return required;
 }

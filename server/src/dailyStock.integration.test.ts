@@ -41,7 +41,7 @@ describe('Dish-Level Daily Stock Control', () => {
     expect(totals.get('item-b')).toBe(1);
   });
 
-  it('decrements dailyStock atomically, auto-marks sold out at 0, and skips unlimited items', async () => {
+  it('decrements dailyStock atomically, preserves manual availability at 0, and skips unlimited items', async () => {
     const { MenuItem } = await import('./models/MenuItem.js');
     const restaurantId = new mongoose.Types.ObjectId();
     const categoryId = new mongoose.Types.ObjectId();
@@ -72,7 +72,7 @@ describe('Dish-Level Daily Stock Control', () => {
     expect(afterFirst?.available).toBe(true);
     expect(unlimitedAfter?.dailyStock).toBeNull();
 
-    // Ordering the last 1 portion flips available -> false
+    // Ordering the last portion leaves the owner flag intact
     const decrementedLast = await decrementOrderStock({
       restaurantId,
       items: [{ menuItemId: String(limited._id), quantity: 1 }],
@@ -81,9 +81,9 @@ describe('Dish-Level Daily Stock Control', () => {
 
     const soldOut = await MenuItem.findById(limited._id).lean();
     expect(soldOut?.dailyStock).toBe(0);
-    expect(soldOut?.available).toBe(false);
+    expect(soldOut?.available).toBe(true);
 
-    // Rolling back restores both dailyStock and available: true
+    // Rolling back restores only the daily stock
     await rollbackOrderStock(restaurantId, decrementedLast);
     const restored = await MenuItem.findById(limited._id).lean();
     expect(restored?.dailyStock).toBe(1);
@@ -118,7 +118,7 @@ describe('Dish-Level Daily Stock Control', () => {
 
     const finalDoc = await MenuItem.findById(item._id).lean();
     expect(finalDoc?.dailyStock).toBe(0);
-    expect(finalDoc?.available).toBe(false);
+    expect(finalDoc?.available).toBe(true);
   });
 
   it('rolls back earlier items in the same order when a later item lacks stock', async () => {
