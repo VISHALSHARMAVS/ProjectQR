@@ -430,10 +430,11 @@ recipesRouter.get('/costing-summary', async (req, res) => {
   const [menuItems, recipes, lowStockIngredients] = await Promise.all([
     MenuItem.find(tenantFilter(restaurantId)).select('_id name pricePaise').lean(),
     Recipe.find(tenantFilter(restaurantId)).lean(),
-    RestaurantIngredient.find(tenantFilter(restaurantId, {
+    RestaurantIngredient.find({
+      restaurantId,
       active: true,
       $or: [{ currentStockQty: { $lte: 0 } }, { lowStockThresholdQty: { $gt: 0 }, $expr: { $lte: ['$currentStockQty', '$lowStockThresholdQty'] } }]
-    })).select('name baseUnit currentStockQty lowStockThresholdQty').lean()
+    }).select('name baseUnit currentStockQty lowStockThresholdQty').lean()
   ]);
 
   const recipeMap = new Map(recipes.map((r) => [String(r.menuItemId), r]));

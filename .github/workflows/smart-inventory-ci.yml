@@ -19,3 +19,4 @@ jobs:
       - run: npm run test -w server -- src/phase2.recipesAndInventory.integration.test.ts
       - run: npm run typecheck
       - run: npm run build
+      - run: npm test
