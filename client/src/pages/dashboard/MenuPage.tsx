@@ -542,15 +542,15 @@ export default function MenuPage() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                       <button
                         type="button"
-                        className={`stock-toggle-btn ${item.available && item.dailyStock !== 0 ? 'in-stock' : 'sold-out'}`}
+                        className="btn secondary small"
+                        style={{ whiteSpace: 'nowrap' }}
                         onClick={() => toggleAvailability.mutate(item)}
                         disabled={toggleAvailability.isPending}
                         title={(item.manualAvailable ?? item.available) ? 'Close manually' : 'Reopen subject to stock limits'}
                       >
-                        <span className="stock-dot" />{(item.manualAvailable ?? item.available) ? 'Close manually' : 'Reopen'}
+                        {(item.manualAvailable ?? item.available) ? 'Pause sales' : 'Resume sales'}
                       </button>
-                      <small className="muted">{stockLabel(item)}</small>
-                      <small>{item.available ? 'In stock' : 'Sold out'}</small>
+                      <small style={{ color: item.reason === 'ADVISORY' ? 'var(--orange)' : undefined }}>{stockLabel(item)}</small>
                     </div>
                   </td>
                   <td>{item.preparationMinutes ? `${item.preparationMinutes} min` : '—'}</td>

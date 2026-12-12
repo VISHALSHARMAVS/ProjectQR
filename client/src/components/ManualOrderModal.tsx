@@ -286,7 +286,7 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
                       <strong style={{ fontSize: 13, display: 'block' }}>{item.name}</strong>
                       <span className="muted" style={{ fontSize: 11 }}>
                         {money(item.pricePaise)}
-                        {isSoldOut ? ' · Sold out' : ''} · {stockLabel(item)}
+                         · {stockLabel(item)}
                       </span>
                     </div>
                     <button

@@ -106,7 +106,7 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 18 }}>{soldOutCount > 0 ? '⚠️' : '✅'}</span>
             <span style={{ fontSize: 13, fontWeight: 700, color: soldOutCount > 0 ? 'var(--orange)' : 'var(--green)' }}>
-              {soldOutCount > 0 ? `${soldOutCount} item${soldOutCount > 1 ? 's' : ''} currently marked Sold Out` : 'All menu items are currently in stock'}
+              {soldOutCount > 0 ? `${soldOutCount} item${soldOutCount > 1 ? 's' : ''} currently unavailable` : 'All menu items are on sale'}
             </span>
           </div>
           {soldOutCount > 0 && (
@@ -202,18 +202,7 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
                       {item.name}
                     </strong>
                     <small>{stockLabel(item)}</small>
-                    {isSoldOut ? (
-                      <span className="pill orange" style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px' }}>
-                        SOLD OUT
-                      </span>
-                    ) : hasStockLimit ? (
-                      <span
-                        className={`pill ${item.dailyStock! <= 5 ? 'orange' : 'green'}`}
-                        style={{ fontSize: 10, fontWeight: 750, padding: '1px 6px' }}
-                      >
-                        {item.dailyStock} daily
-                      </span>
-                    ) : null}
+
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                     {categoryMap.get(item.categoryId) || 'Item'} · {money(item.pricePaise)}

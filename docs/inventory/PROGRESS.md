@@ -42,3 +42,6 @@ The menu and owner controls landed in 074474d, dashboard projection in d9eb01c, 
 
 ## Shared portion arithmetic
 The strict standalone guard is ef5403d. An absolute tolerance produced ten portions from zero stock for a tiny ingredient amount. The same yield and wastage calculation now serves capacity and cart admission. Relative comparisons keep zero stock at zero. Thirteen tests passed across inventory math and replica-set checkout.
+
+## Staff wording
+Shared calculation landed in bf1593d. The UI review found a remaining In stock badge alongside advisory warnings. Both client tests failed before correcting the shared labels. All 14 client tests and client type checking passed after the change. Staff now see sale status, daily balance, recipe portions, limiting ingredient, manual pause or untracked status.

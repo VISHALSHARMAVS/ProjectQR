@@ -300,7 +300,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
             type="button"
             className="btn secondary small"
             onClick={() => setStockModalOpen(true)}
-            title="Mark dishes In Stock or Sold Out"
+            title="Manage dish availability and daily limits"
           >
             📦 Item Stock
           </button>

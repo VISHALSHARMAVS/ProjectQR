@@ -57,7 +57,7 @@ export default function SmartInventory(){
       {data.dishes.map(d => <div key={d.menuItemId} style={{ display:'flex', justifyContent:'space-between', gap:8, padding:'8px 0', borderTop:'1px solid var(--line)' }}>
         <strong>{d.name}</strong>
         <span style={{ color: !d.available || d.reason === 'ADVISORY' ? '#b91c1c' : undefined }}>
-          {d.available ? 'On sale' : 'Sold out'} · {stockLabel(d)}
+          {stockLabel(d)}
         </span>
       </div>)}
     </>}
