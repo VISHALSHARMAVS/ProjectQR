@@ -9,7 +9,6 @@ import { useOrderSocket } from '../../hooks/useOrderSocket';
 import { printOrderReceipt } from '../../lib/printer';
 import { useStaff } from '../../hooks/useStaff';
 import { showStaffNotification, useStaffAlertAudio } from '../../hooks/useStaffAlertAudio';
-import { StaffAlertControls } from '../../components/StaffAlertControls';
 import { ItemStockModal } from '../../components/ItemStockModal';
 import { ManualOrderModal } from '../../components/ManualOrderModal';
 import type { OrderRecord, OrderStatus } from '../../types';
@@ -88,7 +87,7 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
 
   const triggerNewOrderAlert = () => {
-    setNotice('New order received. Check the New or Accepted filter.');
+    setNotice('New order received.');
     audio.play(playKitchenChime);
     showStaffNotification('New Mesa order', 'An order is ready to review.');
     window.setTimeout(() => setNotice(''), 6000);
@@ -282,9 +281,8 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
             className="btn small"
             style={{ background: '#16a34a', borderColor: '#15803d', color: 'white', fontWeight: 700 }}
             onClick={() => setPunchOrderOpen(true)}
-            title="Punch in offline / walk-in order"
           >
-            ➕ Punch New Order
+            New manual order
           </button>
         )}
         {!kitchen && canManageReviews && (
@@ -307,14 +305,31 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
             📦 Item Stock
           </button>
         )}
-        <StaffAlertControls audio={audio} connected={connected} />
         <button className="btn secondary small" onClick={() => void query.refetch()}>
-          ↻ Refresh
+          Refresh
         </button>
       </div>
     </div>
 
-    {/* 1-Tap Segmented Status Tabs with Dynamic Order Counts */}
+    <div className="toolbar" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
+      <span className="muted" role="status">{connected ? 'Live updates on' : 'Connecting…'}</span>
+      <span className="muted" role="status">
+        {audio.muted ? 'Sound muted' : audio.ready ? 'Sound on' : audio.blocked ? 'Sound blocked. Alerts still appear.' : 'Sound off'}
+      </span>
+      {audio.ready && !audio.muted
+        ? <button type="button" className="btn ghost small" onClick={audio.mute}>Mute</button>
+        : <button type="button" className="btn secondary small" onClick={() => void audio.testSound()}>
+          {audio.muted ? 'Unmute' : 'Enable sound'}
+        </button>}
+      <details>
+        <summary>Alert settings</summary>
+        <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn secondary small" onClick={() => void audio.testSound()}>Test order sound</button>
+          <button type="button" className="btn secondary small" onClick={() => void audio.testWaiter()}>Test waiter sound</button>
+        </div>
+      </details>
+    </div>
+
     <div className="orders-filter-bar">
       {filters.map((option) => {
         const isActive = filter === option.value;
@@ -444,7 +459,11 @@ export default function OrdersPage({ kitchen = false }: { kitchen?: boolean }) {
 
     {notice && <div className="notice success" role="status" aria-live="polite" style={{ marginBottom: 14 }}>{notice}</div>}
     {error && !rejectionOrder && <div className="form-error" style={{ marginBottom: 14 }} role="alert">{error}</div>}
-    {orders.length === 0 ? <section className="surface"><EmptyState title={filter === 'NEW' ? 'No new orders' : 'No orders in this view'} description="New customer orders will appear here as soon as they are placed." /></section> : <section className="order-grid">{orders.map((order) => {
+    {orders.length === 0 ? <section className="surface"><EmptyState
+      title={filter === 'ACTIVE' ? 'No active orders' : filter === 'NEW' ? 'No new orders' : 'No orders in this view'}
+      description={filter === 'ACTIVE' || filter === 'NEW' ? 'New orders will appear here.' : 'Choose another filter to see more orders.'}
+      action={filter === 'ACTIVE' ? <button type="button" className="btn secondary small" onClick={() => setFilter('')}>View order history</button> : undefined}
+    /></section> : <section className="order-grid">{orders.map((order) => {
       const action = next[order.status];
       const isActiveStatus = ['NEW', 'ACCEPTED', 'PREPARING'].includes(order.status);
       const currentTime = now;
