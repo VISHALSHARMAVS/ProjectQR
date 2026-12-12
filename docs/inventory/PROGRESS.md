@@ -39,3 +39,6 @@ Live invalidation and shared regression tests landed in 4c73b09. The recipe dash
 
 ## Transaction verification
 The menu and owner controls landed in 074474d, dashboard projection in d9eb01c, shared tests in 0115d3d and reservation lifecycle in af2cb51. The replica-set test covers shared ingredients, two tenant races, rollback after a failed save, recipe edits, repeated recovery and manual/advisory behavior. Standalone strict checkout originally returned 201 despite absent transaction support. The new guard returns 503 for tracked stock before writing. Twelve focused tests passed. The first full run overlapped edits and other database tests and timed out in two suites (stale claim and MongoDB startup). An isolated rerun is required.
+
+## Shared portion arithmetic
+The strict standalone guard is ef5403d. An absolute tolerance produced ten portions from zero stock for a tiny ingredient amount. The same yield and wastage calculation now serves capacity and cart admission. Relative comparisons keep zero stock at zero. Thirteen tests passed across inventory math and replica-set checkout.

@@ -23,3 +23,25 @@ describe('purchase recommendations', () => {
     expect(reorderSuggestion(0, 0, 0, 'g').reorderQty).toBe(0);
   });
 });
+
+describe('portion requirements', () => {
+  it('uses the same yield and duplicate ingredient amounts for capacity and admission', async () => {
+    const { recipeCapacity } = await import('./inventoryIntelligence.js');
+    const { cartRequirements } = await import('./recipeEngine.js');
+    const { Types } = await import('mongoose');
+    const menuItemId = new Types.ObjectId();
+    const restaurantIngredientId = new Types.ObjectId();
+    const line = { restaurantIngredientId, baseQty: 0.3, wastagePercent: 10 };
+    const recipe = { menuItemId, ingredients: [line, line], yieldServings: 3 };
+    const stock = new Map([[String(restaurantIngredientId), { name: 'Saffron', currentStockQty: 0.66 }]]);
+    expect(recipeCapacity(recipe.ingredients, 3, stock).possibleServings).toBe(3);
+    expect(cartRequirements([{ menuItemId, quantity: 3 }], [recipe]).get(String(restaurantIngredientId))).toBeCloseTo(0.66);
+  });
+
+  it('never invents a portion from zero stock for a tiny dose', async () => {
+    const { recipeCapacity } = await import('./inventoryIntelligence.js');
+    const lines = [{ restaurantIngredientId: 'spice', baseQty: 0.00000001 }];
+    const stock = new Map([['spice', { name: 'Spice', currentStockQty: 0 }]]);
+    expect(recipeCapacity(lines, 100, stock).possibleServings).toBe(0);
+  });
+});

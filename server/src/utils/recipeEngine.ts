@@ -78,6 +78,20 @@ export function computeRecipeMetrics(
 }
 
 
+type RecipeLine = { restaurantIngredientId: unknown; baseQty: number; wastagePercent?: number };
+
+export function portionRequirements(lines: RecipeLine[], yieldServings: number) {
+  const required = new Map<string, number>();
+  const servings = Math.max(0.1, yieldServings || 1);
+  for (const line of lines) {
+    const id = String(line.restaurantIngredientId);
+    const factor = 1 + Math.min(80, Math.max(0, line.wastagePercent ?? 0)) / 100;
+    const quantity = line.baseQty * factor / servings;
+    if (quantity > 0) required.set(id, (required.get(id) ?? 0) + quantity);
+  }
+  return required;
+}
+
 export function cartRequirements(
   items: { menuItemId: Types.ObjectId; quantity: number }[],
   recipes: { menuItemId: Types.ObjectId; yieldServings: number; ingredients: {
@@ -89,11 +103,8 @@ export function cartRequirements(
   for (const item of items) {
     const recipe = byDish.get(String(item.menuItemId));
     if (!recipe) continue;
-    for (const line of recipe.ingredients) {
-      const factor = 1 + Math.min(80, Math.max(0, line.wastagePercent ?? 0)) / 100;
-      const quantity = line.baseQty * factor * item.quantity / Math.max(0.1, recipe.yieldServings || 1);
-      const id = String(line.restaurantIngredientId);
-      if (quantity > 0) required.set(id, (required.get(id) ?? 0) + quantity);
+    for (const [id, qty] of portionRequirements(recipe.ingredients, recipe.yieldServings)) {
+      required.set(id, (required.get(id) ?? 0) + qty * item.quantity);
     }
   }
   return required;

@@ -33,9 +33,10 @@ async function planIngredients(order: CheckoutOrder, session: Session) {
   for (const row of rows) {
     const restaurantIngredientId = String(row._id);
     const needed = required.get(restaurantIngredientId)!;
-    if (strict && row.currentStockQty + 1e-9 < needed) throw shortage();
-    // Absorb floating point noise at an exact serving boundary without rounding away small doses.
-    const quantity = Math.abs(row.currentStockQty - needed) < 1e-9 ? row.currentStockQty : Number(needed.toPrecision(15));
+    const coverage = Number((row.currentStockQty / needed).toPrecision(15));
+    if (strict && coverage < 1) throw shortage();
+    // Compare relative quantities so an empty balance cannot cover a small dose.
+    const quantity = coverage === 1 ? row.currentStockQty : Number(needed.toPrecision(15));
     ingredients.push({ restaurantIngredientId, quantity, unitCostPaise: row.costPerBaseUnitPaise });
   }
   return { strict, ingredients };
