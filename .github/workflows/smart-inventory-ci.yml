@@ -1,7 +1,7 @@
 name: Smart inventory verification
 on:
   push:
-    branches: [feat/smart-inventory]
+    branches: [feat/smart-inventory, fix/legacy-order-index-startup]
   pull_request:
     branches: [main]
 permissions:
@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --include=dev
-      - run: npm run test -w server -- src/phase2.recipesAndInventory.integration.test.ts
+      - run: npm run test -w server -- src/batch5.checkoutRecovery.integration.test.ts src/phase2.recipesAndInventory.integration.test.ts
       - run: npm run typecheck
       - run: npm run build
       - run: npm test

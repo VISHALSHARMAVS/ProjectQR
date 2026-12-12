@@ -62,6 +62,11 @@ describe('Checkout Recovery Verification (>30s, crash, restart, stock rollback)'
     ({ Order } = await import('./models/Order.js'));
     ({ TableCart } = await import('./models/TableCart.js'));
 
+    // Reproduce a deployed database with the older full unique index before startup.
+    const legacy = await mongoose.createConnection(uri).asPromise();
+    try {
+      await legacy.collection('orders').createIndex({ customerSessionId: 1, idempotencyKey: 1 }, { unique: true });
+    } finally { await legacy.close(); }
     await connectDatabase();
     app = createApplication(new session.MemoryStore());
     await new Promise<void>((resolve) => app!.httpServer.listen(0, '127.0.0.1', () => resolve()));
@@ -77,6 +82,16 @@ describe('Checkout Recovery Verification (>30s, crash, restart, stock rollback)'
     if (uploadDirectory) await rm(uploadDirectory, { recursive: true, force: true });
     vi.unstubAllEnvs();
   }, 30_000);
+
+  it('preserves the legacy order index, creates missing checkout indexes and can initialize repeatedly', async () => {
+    const { ensureOrderIndexes } = await import('./config/database.js');
+    await ensureOrderIndexes();
+    const indexes = await Order.collection.indexes();
+    const legacy = indexes.find(i => i.name === 'customerSessionId_1_idempotencyKey_1');
+    expect(legacy?.unique).toBe(true);
+    expect(legacy?.partialFilterExpression).toBeUndefined();
+    expect(indexes.some(i => i.unique && i.key.restaurantId === 1 && i.key.checkoutClaimKey === 1)).toBe(true);
+  });
 
   it('prevents duplicate orders and rolls back stock when checkout exceeds 30s stale threshold and a second guest submits', async () => {
     const indexes = await Order.collection.indexes();

@@ -65,7 +65,7 @@ const orderSchema = new Schema({
   estimatedMinMinutes: { type: Number, min: 1, max: 600, default: null },
   estimatedMaxMinutes: { type: Number, min: 1, max: 600, default: null },
   extraPrepMinutes: { type: Number, min: 0, max: 180, default: 0 }
-}, { timestamps: true });
+}, { timestamps: true, autoIndex: false });
 orderSchema.index({ restaurantId: 1, createdAt: -1 });
 orderSchema.index({ restaurantId: 1, status: 1, createdAt: 1 });
 orderSchema.index({ restaurantId: 1, createdAt: -1, _id: -1 });
