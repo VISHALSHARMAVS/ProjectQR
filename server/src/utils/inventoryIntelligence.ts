@@ -4,10 +4,11 @@ export function stockStatus(stock: number, threshold: number): StockStatus {
   if (stock === 0) return 'OUT';
   return threshold > 0 && stock <= threshold ? 'LOW' : 'HEALTHY';
 }
-export function reorderSuggestion(stock: number, threshold: number, consumption30d: number) {
+export function reorderSuggestion(stock: number, threshold: number, consumption30d: number, unit: 'pcs' | 'g' | 'ml') {
   const daily = Math.max(0, consumption30d) / 30;
   const target = Math.max(threshold, daily * 7);
-  const reorderQty = Math.max(0, Math.ceil((target - stock) * 100) / 100);
+  const precision = unit === 'pcs' ? 1 : 100;
+  const reorderQty = Math.max(0, Math.ceil((target - stock) * precision) / precision);
   return { averageDailyUse: daily, daysOfCover: daily > 0 ? Math.max(0,stock) / daily : null, reorderQty };
 }
 export function recipeCapacity(lines: { restaurantIngredientId: unknown; baseQty: number; wastagePercent?: number }[], yieldServings: number, inventory: Map<string, { currentStockQty: number; name: string }>) {

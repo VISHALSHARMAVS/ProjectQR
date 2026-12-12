@@ -184,7 +184,7 @@ recipesRouter.get('/inventory-intelligence',async(req,res)=>{
     lowStockThresholdQty:x.lowStockThresholdQty,costPerBaseUnitPaise:x.costPerBaseUnitPaise,
     status:stockStatus(x.currentStockQty,x.lowStockThresholdQty),
     stockValuePaise:Math.round(Math.max(0,x.currentStockQty)*x.costPerBaseUnitPaise),
-    ...reorderSuggestion(x.currentStockQty,x.lowStockThresholdQty,usageMap.get(String(x._id))??0)
+    ...reorderSuggestion(x.currentStockQty,x.lowStockThresholdQty,usageMap.get(String(x._id))??0,x.baseUnit)
   }));
   const dishes=menu.map(m=>{
     const recipe=recipeMap.get(String(m._id));
