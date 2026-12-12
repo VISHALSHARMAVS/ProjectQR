@@ -141,14 +141,11 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
       items: [{ menuItemId: r1.menuItemId, quantity: 2 }]
     }).expect(201);
 
-    // Wait briefly for fire-and-forget recipe stock deduction
-    await new Promise((r) => setTimeout(r, 200));
-
-    const {deductRecipeInventoryForOrder}=await import('./utils/recipeEngine.js');
+    const { recoverOrderInventory } = await import('./services/orderInventory.js');
     const {Order}=await import('./models/Order.js');
     const order=await Order.findById(placed.body.order.id).lean();
     expect(order).not.toBeNull();
-    await Promise.all([1,2].map(()=>deductRecipeInventoryForOrder({restaurantId:order!.restaurantId,orderId:order!._id,items:[{menuItemId:r1.menuItemId,quantity:2}]})));
+    await Promise.all([1, 2].map(() => recoverOrderInventory(order!.restaurantId, order!._id)));
     const ingredients = await r1.owner.get('/api/recipes/ingredients').expect(200);
     expect(ingredients.body.ingredients.find((i:{name:string})=>i.name==='Paneer').currentStockQty).toBe(560);
     const summary = await r1.owner.get('/api/recipes/costing-summary').expect(200);
@@ -209,7 +206,18 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:100,expectedQty:0,note:'Stale count'}).expect(409);
     expect(await readAlerts(a)).toHaveLength(0);
     const after = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
-    expect(after.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:25});
+    expect(after.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId))
+      .toMatchObject({ possibleServings: 25, inventoryMode: 'SMART_ADVISORY', available: true });
+    await a.owner.patch('/api/menu/' + a.menuItemId).send({ dailyStock: 3 }).expect(200);
+    await a.owner.patch('/api/restaurant/settings').send({ inventoryMode: 'AUTOMATIC_STRICT' }).expect(200);
+    const dashboard = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
+    const menu = await a.owner.get('/api/menu').expect(200);
+    const expected = { possibleServings: 25, sellableQty: 3, inventoryMode: 'AUTOMATIC_STRICT', available: true };
+    expect(dashboard.body.dishes[0]).toMatchObject(expected);
+    expect(menu.body.items[0]).toMatchObject(expected);
+    await a.owner.patch('/api/menu/' + a.menuItemId).send({ available: false }).expect(200);
+    const stopped = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
+    expect(stopped.body.dishes[0]).toMatchObject({ available: false, sellableQty: 0, reason: 'MANUAL_OFF' });
     const ledger=await a.owner.get('/api/recipes/ledger').expect(200);
     expect(ledger.body.entries).toEqual(expect.arrayContaining([expect.objectContaining({type:'ADJUSTMENT',deltaBaseQty:500,balanceAfterQty:500,note:'Physical count'})]));
   });
