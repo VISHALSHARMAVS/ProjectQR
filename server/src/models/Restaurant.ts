@@ -30,6 +30,7 @@ const restaurantSchema = new Schema({
   showServingSizeOnMenu: { type: Boolean, default: false },
   requireCustomerOtp: { type: Boolean, default: false },
   defaultLanguage: { type: String, enum: ['en', 'hi', 'mr'], default: 'en' },
+  operationalAlertTimings: { type: Schema.Types.Mixed, default: undefined },
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
