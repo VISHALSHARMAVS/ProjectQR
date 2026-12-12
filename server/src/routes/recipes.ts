@@ -29,12 +29,20 @@ const nutritionInputSchema = z.object({
   fiberG: z.number().min(0).max(500).nullable().optional()
 }).strict();
 
+const purchaseSettings = {
+  lowStockThresholdQty: z.number().min(0).max(1_000_000),
+  leadTimeDays: z.number().int().min(0).max(365).optional(),
+  safetyStockQty: z.number().min(0).max(1_000_000).optional(),
+  purchasePackQty: z.number().min(0).max(1_000_000).multipleOf(0.01).optional()
+};
+
 const createIngredientSchema = z.object({
   name: z.string().trim().min(2).max(120),
   masterIngredientId: objectIdSchema.nullable().optional(),
   baseUnit: z.enum(['g', 'ml', 'pcs']).default('g'),
   currentStockQty: z.number().min(0).max(10_000_000).default(0),
-  lowStockThresholdQty: z.number().min(0).max(1_000_000).default(0),
+  ...purchaseSettings,
+  lowStockThresholdQty: purchaseSettings.lowStockThresholdQty.default(0),
   costPerBaseUnitPaise: z.number().min(0).max(1_000_000).default(0),
   nutritionPer100: nutritionInputSchema.optional()
 }).strict();
@@ -56,6 +64,9 @@ recipesRouter.post('/ingredients', requirePermission('canEditMenu'), async (req,
   const parsed = createIngredientSchema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', parsed.error.issues[0]?.message ?? 'Invalid ingredient details.');
 
+  if (parsed.data.baseUnit === 'pcs' && !Number.isInteger(parsed.data.purchasePackQty ?? 0)) {
+    throw new AppError(400, 'INVALID_INPUT', 'A pack must contain whole pieces.');
+  }
   const cleanName = sanitizePlainText(parsed.data.name);
   const normalizedName = normalizeFoodName(cleanName);
   const existing = await RestaurantIngredient.findOne(tenantFilter(req.staff!.restaurantId, { normalizedName })).lean();
@@ -67,6 +78,9 @@ recipesRouter.post('/ingredients', requirePermission('canEditMenu'), async (req,
     name: cleanName,
     normalizedName,
     baseUnit: parsed.data.baseUnit,
+    leadTimeDays: parsed.data.leadTimeDays,
+    safetyStockQty: parsed.data.safetyStockQty,
+    purchasePackQty: parsed.data.purchasePackQty,
     currentStockQty: parsed.data.currentStockQty,
     lowStockThresholdQty: parsed.data.lowStockThresholdQty,
     costPerBaseUnitPaise: parsed.data.costPerBaseUnitPaise,
@@ -158,8 +172,14 @@ recipesRouter.post('/ingredients/:id/reconcile', requirePermission('canManageSto
 
 recipesRouter.patch('/ingredients/:id/threshold',requirePermission('canManageStock'),async(req,res)=>{
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400,'INVALID_ID','Invalid ingredient ID.');
-  const parsed=z.object({lowStockThresholdQty:z.number().min(0).max(1_000_000)}).strict().safeParse(req.body);
-  if(!parsed.success) throw new AppError(400,'INVALID_INPUT','Invalid stock threshold.');
+  const parsed = z.object(purchaseSettings).strict().safeParse(req.body);
+  if (!parsed.success) throw new AppError(400,'INVALID_INPUT','Invalid purchase settings.');
+  if (!Number.isInteger(parsed.data.purchasePackQty ?? 0)) {
+    const pieceItem = await RestaurantIngredient.exists(tenantFilter(req.staff!.restaurantId, {
+      _id: req.params.id, active: true, baseUnit: 'pcs'
+    }));
+    if (pieceItem) throw new AppError(400, 'INVALID_INPUT', 'A pack must contain whole pieces.');
+  }
   const ingredient=await RestaurantIngredient.findOneAndUpdate(tenantFilter(req.staff!.restaurantId,{_id:req.params.id,active:true}),{$set:parsed.data},{returnDocument:'after'}).lean();
   if(!ingredient) throw new AppError(404,'NOT_FOUND','Ingredient not found.');
   res.json({ingredient});
@@ -172,7 +192,7 @@ recipesRouter.get('/inventory-intelligence',async(req,res)=>{
     Recipe.find(tenantFilter(restaurantId)).lean(),
     MenuItem.find(tenantFilter(restaurantId)).select('_id name pricePaise available').lean(),
     IngredientStockLedger.aggregate<{_id:import('mongoose').Types.ObjectId;used:number}>([
-      {$match:{restaurantId,createdAt:{$gte:new Date(Date.now()-30*86400000)},type:'ORDER_CONSUMPTION',deltaBaseQty:{$lt:0}}},
+      {$match:{restaurantId,createdAt:{$gte:new Date(Date.now()-30*86400000)},type:{$in:['ORDER_CONSUMPTION','ORDER_ROLLBACK']}}},
       {$group:{_id:'$restaurantIngredientId',used:{$sum:{$multiply:['$deltaBaseQty',-1]}}}}
     ])
   ]);
@@ -184,7 +204,7 @@ recipesRouter.get('/inventory-intelligence',async(req,res)=>{
     lowStockThresholdQty:x.lowStockThresholdQty,costPerBaseUnitPaise:x.costPerBaseUnitPaise,
     status:stockStatus(x.currentStockQty,x.lowStockThresholdQty),
     stockValuePaise:Math.round(Math.max(0,x.currentStockQty)*x.costPerBaseUnitPaise),
-    ...reorderSuggestion(x.currentStockQty,x.lowStockThresholdQty,usageMap.get(String(x._id))??0,x.baseUnit)
+    ...reorderSuggestion(x.currentStockQty,x.lowStockThresholdQty,usageMap.get(String(x._id))??0,x.baseUnit,x)
   }));
   const dishes=menu.map(m=>{
     const recipe=recipeMap.get(String(m._id));

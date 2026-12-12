@@ -19,6 +19,9 @@ const restaurantIngredientSchema = new Schema({
   baseUnit: { type: String, enum: ['g', 'ml', 'pcs'], required: true, default: 'g' },
   currentStockQty: { type: Number, default: 0 },
   lowStockThresholdQty: { type: Number, min: 0, default: 0 },
+  leadTimeDays: { type: Number, min: 0, max: 365, default: 0 },
+  safetyStockQty: { type: Number, min: 0, default: 0 },
+  purchasePackQty: { type: Number, min: 0, default: 0 },
   costPerBaseUnitPaise: { type: Number, min: 0, default: 0 },
   nutritionPer100: { type: nutritionPer100Schema, default: () => ({}) },
   active: { type: Boolean, default: true, index: true }
@@ -77,6 +80,9 @@ export interface RestaurantIngredientDoc {
   baseUnit: 'g' | 'ml' | 'pcs';
   currentStockQty: number;
   lowStockThresholdQty: number;
+  leadTimeDays?: number;
+  safetyStockQty?: number;
+  purchasePackQty?: number;
   costPerBaseUnitPaise: number;
   nutritionPer100?: {
     caloriesKcal?: number | null;
