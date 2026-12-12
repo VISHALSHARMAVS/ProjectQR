@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../lib/api';
 import { useStaff } from '../../hooks/useStaff';
 import { ErrorPanel, Loading, Modal } from '../../components/ui';
-import type { RestaurantInfo, StaffUser, UserPermissions, UserRole } from '../../types';
+import type { InventoryMode, RestaurantInfo, StaffUser, UserPermissions, UserRole } from '../../types';
 import { BRAND_COLOR_PRESETS, extractDominantColor } from '../../lib/theme';
 
 interface SettingsPayload { restaurant: RestaurantInfo & { paymentCredentialsConfigured?: boolean; webhookSecretConfigured?: boolean } }
 interface SettingsForm {
+  inventoryMode: InventoryMode;
   name: string;
   description: string;
   logoUrl: string;
@@ -75,6 +76,7 @@ export default function SettingsPage() {
     enableDishReviews: overrides.enableDishReviews ?? restaurant?.enableDishReviews ?? true,
     showNutritionOnMenu: overrides.showNutritionOnMenu ?? restaurant?.showNutritionOnMenu ?? false,
     showServingSizeOnMenu: overrides.showServingSizeOnMenu ?? restaurant?.showServingSizeOnMenu ?? false,
+    inventoryMode: overrides.inventoryMode ?? restaurant?.inventoryMode ?? 'SMART_ADVISORY',
     defaultLanguage: overrides.defaultLanguage ?? restaurant?.defaultLanguage ?? 'en'
   };
 
@@ -156,11 +158,14 @@ export default function SettingsPage() {
         enableDishReviews: response.restaurant.enableDishReviews ?? true,
         showNutritionOnMenu: response.restaurant.showNutritionOnMenu ?? false,
         showServingSizeOnMenu: response.restaurant.showServingSizeOnMenu ?? false,
+        inventoryMode: response.restaurant.inventoryMode ?? 'SMART_ADVISORY',
         defaultLanguage: response.restaurant.defaultLanguage ?? 'en'
       });
       setMessage('Restaurant settings, logo and branding saved successfully!');
       setError('');
-      await client.invalidateQueries({ queryKey: ['restaurant-settings'] });
+      for (const key of ['restaurant-settings', 'staff-menu', 'staff-menu-items', 'customer-menu', 'inventory-intelligence']) {
+        void client.invalidateQueries({ queryKey: [key] });
+      }
       await client.invalidateQueries({ queryKey: ['staff', 'me'] });
     },
     onError: (cause: Error) => { setMessage(''); setError(cause instanceof ApiError ? cause.message : 'Settings could not be saved.'); }
@@ -700,6 +705,22 @@ export default function SettingsPage() {
             </span>
           </div>
         </label>
+      </div>
+
+      <div className="field">
+        <label htmlFor="inventory-mode">Inventory mode</label>
+        <select id="inventory-mode" className="input" disabled={!canEdit} value={form.inventoryMode}
+          onChange={event => setOverrides(current => ({ ...current, inventoryMode: event.target.value as InventoryMode }))}>
+          <option value="MANUAL">Manual</option>
+          <option value="SMART_ADVISORY">Smart Advisory</option>
+          <option value="AUTOMATIC_STRICT">Automatic Strict</option>
+        </select>
+        <p className="muted">
+          {form.inventoryMode === 'MANUAL' ? 'Orders leave ingredient balances unchanged.'
+            : form.inventoryMode === 'SMART_ADVISORY' ? 'Orders deduct ingredients and warn staff about shortages. Sales can continue.'
+            : 'Orders reserve ingredients and stop when a recipe runs out.'}
+          {' '}Manual closures and daily limits always apply. Dishes without a recipe or daily limit stay untracked.
+        </p>
       </div>
 
       <div className="field">

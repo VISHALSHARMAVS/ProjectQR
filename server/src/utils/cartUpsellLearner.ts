@@ -1,3 +1,4 @@
+import { menuAvailability } from '../services/menuAvailability.js';
 import type { Types } from 'mongoose';
 import { DishPairing } from '../models/DishPairing.js';
 import { MasterMenuItem } from '../models/MasterMenuItem.js';
@@ -57,13 +58,13 @@ export async function getSmartCartUpsells(params: {
   const cartIds = Array.from(new Set(params.cartMenuItemIds.map(String)));
   if (cartIds.length === 0) return [];
 
-  const [allAvailable, pairings] = await Promise.all([
+  const [menu, pairings] = await Promise.all([
     MenuItem.find({
       restaurantId: params.restaurantId,
       available: true,
       dailyStock: { $ne: 0 }
     })
-      .select('_id categoryId masterItemId ean name pricePaise dietary imageUrl isBestseller isChefSpecial variants addons')
+      .select('_id available dailyStock categoryId masterItemId ean name pricePaise dietary imageUrl isBestseller isChefSpecial variants addons')
       .lean(),
     DishPairing.find({
       restaurantId: params.restaurantId,
@@ -74,6 +75,7 @@ export async function getSmartCartUpsells(params: {
       .lean()
   ]);
 
+  const allAvailable = (await menuAvailability(params.restaurantId, menu, true)).filter(item => item.available);
   const cartIdSet = new Set(cartIds);
   const cartItems = allAvailable.filter((item) => cartIdSet.has(String(item._id)));
   const cartCategories = new Set(cartItems.map((i) => String(i.categoryId)));

@@ -1,3 +1,4 @@
+import { stockLabel } from '../../lib/dishAvailability';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -73,7 +74,7 @@ const blank: FormState = {
 
 export default function MenuPage() {
   const queryClient = useQueryClient();
-  const itemsQuery = useQuery({ queryKey: ['staff-menu'], queryFn: () => api.get<MenuPayload>('/menu') });
+  const itemsQuery = useQuery({ queryKey: ['staff-menu'], refetchInterval: 20000, queryFn: () => api.get<MenuPayload>('/menu') });
   const categoriesQuery = useQuery({ queryKey: ['staff-categories'], queryFn: () => api.get<CategoryPayload>('/categories') });
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState<MenuItem | null>(null);
@@ -185,7 +186,7 @@ export default function MenuPage() {
   });
 
   const toggleAvailability = useMutation({
-    mutationFn: (item: MenuItem) => api.patch(`/menu/${item._id}`, { available: !item.available }),
+    mutationFn: (item: MenuItem) => api.patch(`/menu/${item._id}`, { available: !(item.manualAvailable ?? item.available) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['staff-menu'] }),
     onError: (cause: Error) => setError(cause instanceof ApiError ? cause.message : 'Availability could not be changed.')
   });
@@ -220,7 +221,7 @@ export default function MenuPage() {
         variants: (item.variants || []).map((v) => ({ name: v.name, price: (v.pricePaise / 100).toFixed(2) })),
         addons: (item.addons || []).map((a) => ({ name: a.name, price: (a.pricePaise / 100).toFixed(2) })),
         imageUrl: item.imageUrl,
-        available: item.available,
+        available: item.manualAvailable ?? item.available,
         dailyStock: item.dailyStock !== null && item.dailyStock !== undefined ? String(item.dailyStock) : '',
         dietary: item.dietary ?? 'VEG',
         servingLabel: item.servingLabel ?? '',
@@ -544,15 +545,12 @@ export default function MenuPage() {
                         className={`stock-toggle-btn ${item.available && item.dailyStock !== 0 ? 'in-stock' : 'sold-out'}`}
                         onClick={() => toggleAvailability.mutate(item)}
                         disabled={toggleAvailability.isPending}
-                        title={item.available ? 'Click to mark as Sold Out' : 'Click to mark as In Stock'}
+                        title={(item.manualAvailable ?? item.available) ? 'Close manually' : 'Reopen subject to stock limits'}
                       >
-                        <span className="stock-dot" />{item.available && item.dailyStock !== 0 ? 'In Stock' : 'Sold Out'}
+                        <span className="stock-dot" />{(item.manualAvailable ?? item.available) ? 'Close manually' : 'Reopen'}
                       </button>
-                      {typeof item.dailyStock === 'number' && (
-                        <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>
-                          {item.dailyStock} left today
-                        </span>
-                      )}
+                      <small className="muted">{stockLabel(item)}</small>
+                      <small>{item.available ? 'In stock' : 'Sold out'}</small>
                     </div>
                   </td>
                   <td>{item.preparationMinutes ? `${item.preparationMinutes} min` : '—'}</td>
@@ -760,7 +758,7 @@ export default function MenuPage() {
 
             <label style={{ display: 'flex', gap: 9, alignItems: 'center', fontSize: 13 }}>
               <input type="checkbox" checked={form.available} onChange={(event) => update('available', event.target.checked)} />
-              Available for customers
+              Allow sales while stock limits permit
             </label>
 
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '10px 14px', background: 'var(--paper-elevated)', borderRadius: 10, border: '1px solid var(--line)' }}>

@@ -96,6 +96,46 @@ describe('restaurant-to-kitchen ordering workflow', () => {
     if (uploadDirectory) await rm(uploadDirectory, { recursive: true, force: true });
   }, 30_000);
 
+  it('applies recipe limits to guests, keeps ingredients private and preserves manual closures', async () => {
+    const owner = supertest.agent(app!.httpServer);
+    const guest = supertest.agent(app!.httpServer);
+    await owner.post('/api/auth/register').send({ restaurantName: 'Limited Menu', ownerName: 'Sam Rao',
+      email: 'sam@limited.test', password: 'limited-menu-test-password' }).expect(201);
+    const settings = '/api/restaurant/settings';
+    expect((await owner.get(settings).expect(200)).body.restaurant.inventoryMode).toBe('SMART_ADVISORY');
+    await owner.patch(settings).send({ inventoryMode: 'INVALID' }).expect(400);
+    await owner.patch(settings).send({ inventoryMode: 'AUTOMATIC_STRICT' }).expect(200);
+    const category = await owner.post('/api/categories').send({ name: 'Mains' }).expect(201);
+    const dish = await owner.post('/api/menu').send({ categoryId: category.body.category._id,
+      name: 'Dosa', pricePaise: 10000, dailyStock: 5 }).expect(201);
+    const menuItemId = dish.body.item._id;
+    const ingredient = await owner.post('/api/recipes/ingredients').send({
+      name: 'Private batter', baseUnit: 'g', currentStockQty: 200, costPerBaseUnitPaise: 1
+    }).expect(201);
+    await owner.put('/api/recipes/menu/' + menuItemId).send({ yieldServings: 1, ingredients: [{
+      restaurantIngredientId: ingredient.body.ingredient._id, quantity: 100, unit: 'g'
+    }] }).expect(200);
+    const table = await owner.post('/api/tables').send({ label: 'T1', capacity: 4 }).expect(201);
+    const qr = await owner.post('/api/tables/' + table.body.table.id + '/qr').expect(200);
+    const token = new URL(qr.body.url).pathname.split('/').pop()!;
+    await guest.post('/api/customer/quick-join').send({ token, name: 'Guest' }).expect(200);
+    const menu = await guest.get('/api/customer/menu').query({ token }).expect(200);
+    expect(menu.body.items[0]).toMatchObject({ available: true, sellableQty: 2 });
+    expect(menu.text).not.toMatch(/Private batter|limitingIngredients|possibleServings|inventoryMode/);
+    expect((await owner.get('/api/menu')).body.items[0]).toMatchObject({ limitingIngredients: ['Private batter'], sellableQty: 2 });
+    const cart = '/api/customer/cart/items';
+    await guest.post(cart).send({ token, menuItemId, quantity: 2 }).expect(200);
+    await guest.post(cart).send({ token, menuItemId, quantity: 1, notes: 'Extra hot' }).expect(409);
+    const url = '/api/menu/' + menuItemId;
+    await owner.patch(url + '/availability').send({ available: false }).expect(200);
+    await owner.patch(url + '/stock').send({ dailyStock: 8 }).expect(200);
+    expect((await owner.get('/api/menu')).body.items[0]).toMatchObject({ manualAvailable: false, sellableQty: 0 });
+    await guest.post(cart).send({ token, menuItemId, quantity: 0 }).expect(200);
+    await owner.patch(url + '/stock').send({ dailyStock: 0 }).expect(200);
+    await owner.patch(url + '/availability').send({ available: true }).expect(200);
+    expect((await owner.get('/api/menu')).body.items[0]).toMatchObject({ manualAvailable: true, dailyStock: 0, available: false });
+  }, 30000);
+
   it('registers tenants, keeps their data separate, verifies a table customer, prices and tracks orders safely', async () => {
     const registerA = await ownerA.post('/api/auth/register').send({ restaurantName: 'Green Fork', ownerName: 'Asha Rao', email: 'asha@greenfork.test', password: 'green-fork-test-password' }).expect(201);
     const registerB = await ownerB.post('/api/auth/register').send({ restaurantName: 'Blue Spoon', ownerName: 'Dev Shah', email: 'dev@bluespoon.test', password: 'blue-spoon-test-password' }).expect(201);
@@ -112,6 +152,7 @@ describe('restaurant-to-kitchen ordering workflow', () => {
     await ownerB.patch(`/api/restaurant/staff/${kitchenUser.id}`).send({ active: false }).expect(404);
     await kitchenAgent.post('/api/auth/login').send({ email: 'nia@greenfork.test', password: 'kitchen-test-password' }).expect(200);
     await kitchenAgent.get('/api/categories').expect(403);
+    await kitchenAgent.patch('/api/restaurant/settings').send({ inventoryMode: 'MANUAL' }).expect(403);
 
     const { User } = await import('./models/User.js');
     const userRecord = await User.findOne({ email: 'asha@greenfork.test' }).select('+passwordHash');

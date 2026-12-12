@@ -82,7 +82,7 @@ export default function CheckoutPage() {
   const [idempotencyKey] = useState(createIdempotencyKey);
   const session = useQuery({ queryKey: ['customer-session', token], queryFn: () => api.get<CustomerSession>(`/customer/session?token=${encodeURIComponent(token)}`), retry: false });
   const [lang] = useGuestLang(session.data?.restaurant?.defaultLanguage);
-  const menu = useQuery({ queryKey: ['customer-menu', token], queryFn: () => api.get<MenuResponse>(`/customer/menu?token=${encodeURIComponent(token)}`), enabled: Boolean(session.data), retry: false });
+  const menu = useQuery({ queryKey: ['customer-menu', token], refetchInterval: 20000, queryFn: () => api.get<MenuResponse>(`/customer/menu?token=${encodeURIComponent(token)}`), enabled: Boolean(session.data), retry: false });
   const tableCartQuery = useQuery({
     queryKey: ['table-cart', token],
     queryFn: () => api.get<{ items: TableCartLine[] }>(`/customer/cart?token=${encodeURIComponent(token)}`),
@@ -140,9 +140,14 @@ export default function CheckoutPage() {
   });
 
   const current = new Map((menu.data?.items ?? []).map((item) => [item._id, item]));
-  const stale = cart.flatMap<{ line: TableCartLine; reason: 'price' | 'unavailable'; latestPricePaise?: number }>((line) => {
+  const quantities = new Map<string, number>();
+  for (const line of cart) quantities.set(line.menuItemId, (quantities.get(line.menuItemId) ?? 0) + line.quantity);
+  const upsells = upsellsQuery.data?.upsells.filter(u => current.get(u.id)?.available) ?? [];
+  const stale = cart.flatMap<{ line: TableCartLine; reason: 'price' | 'unavailable' | 'stock'; limit?: number; latestPricePaise?: number }>((line) => {
     const item = current.get(line.menuItemId);
     if (!item || !item.available) return [{ line, reason: 'unavailable' as const }];
+    const limit = item.sellableQty ?? item.dailyStock;
+    if (limit != null && (quantities.get(line.menuItemId) ?? 0) > limit) return [{ line, reason: 'stock', limit }];
 
     let currentBasePrice = item.pricePaise;
     if (line.selectedVariant) {
@@ -252,6 +257,7 @@ export default function CheckoutPage() {
       <div className="cart-list">
         {cart.map((line) => {
           const menuItem = current.get(line.menuItemId);
+          const limit = menuItem?.sellableQty ?? menuItem?.dailyStock;
           const unitNut = restaurant.showNutritionOnMenu
             ? computeLineUnitNutrition(menuItem, line.selectedVariant, line.selectedAddons)
             : null;
@@ -311,6 +317,7 @@ export default function CheckoutPage() {
                   >
                     −
                   </button>
+                  {limit != null && <small>{limit} left</small>}
                   <strong style={{ minWidth: 22, textAlign: 'center', fontSize: 14 }}>{line.quantity}</strong>
                   <button
                     type="button"
@@ -322,7 +329,7 @@ export default function CheckoutPage() {
                       selectedAddons: line.selectedAddons,
                       notes: line.notes
                     })}
-                    disabled={updateItem.isPending}
+                    disabled={updateItem.isPending || !menuItem?.available || (limit != null && (quantities.get(line.menuItemId) ?? 0) >= limit)}
                   >
                     +
                   </button>
@@ -371,13 +378,13 @@ export default function CheckoutPage() {
         })}
       </div>
 
-      {upsellsQuery.data && upsellsQuery.data.upsells.length > 0 && (
+      {upsells.length > 0 && (
         <div style={{ marginTop: 18, padding: 14, borderRadius: 12, background: 'var(--paper-elevated)', border: '1px solid var(--line)' }}>
           <strong style={{ fontSize: 13, display: 'block', marginBottom: 10, color: 'var(--ink)' }}>
             ✨ Complete your meal
           </strong>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-            {upsellsQuery.data.upsells.map((u) => (
+            {upsells.map((u) => (
               <div
                 key={u.id}
                 style={{
@@ -467,9 +474,9 @@ export default function CheckoutPage() {
       <div className="notice" style={{ marginTop: 14, borderColor: 'var(--red)', background: 'rgba(239, 68, 68, 0.15)', color: 'var(--red)' }}>
         <strong>Price or Availability Update</strong>
         <ul style={{ margin: '7px 0 10px', paddingLeft: 18 }}>
-          {stale.map(({ line, reason, latestPricePaise }) => (
-            <li key={line.menuItemId}>
-              {line.name}: {reason === 'price' ? `updated to ${money(latestPricePaise ?? 0)}` : 'no longer available'}
+          {stale.map(({ line, reason, limit, latestPricePaise }, index) => (
+            <li key={index}>
+              {line.name}: {reason === 'price' ? `updated to ${money(latestPricePaise ?? 0)}` : reason === 'stock' ? 'only ' + limit + ' left across all options' : 'no longer available'}
             </li>
           ))}
         </ul>

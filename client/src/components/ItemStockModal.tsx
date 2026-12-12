@@ -1,3 +1,4 @@
+import { stockLabel } from '../lib/dishAvailability';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
@@ -34,13 +35,9 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
     queryFn: () => api.get<CategoriesResponse>('/categories')
   });
 
-  const syncItemInCache = (updated: MenuItem) => {
-    queryClient.setQueryData<MenuResponse>(['staff-menu-items'], (old) => {
-      if (!old) return old;
-      return {
-        items: old.items.map((i) => (i._id === updated._id ? { ...i, available: updated.available, dailyStock: updated.dailyStock ?? null } : i))
-      };
-    });
+  const syncItemInCache = () => {
+    void queryClient.invalidateQueries({ queryKey: ['staff-menu-items'] });
+    void queryClient.invalidateQueries({ queryKey: ['inventory-intelligence'] });
     void queryClient.invalidateQueries({ queryKey: ['staff-menu'] });
     void queryClient.invalidateQueries({ queryKey: ['customer-menu'] });
   };
@@ -48,17 +45,17 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
   const toggleAvailability = useMutation({
     mutationFn: ({ id, available }: { id: string; available: boolean }) =>
       api.patch<{ item: MenuItem }>(`/menu/${id}/availability`, { available }),
-    onSuccess: (data) => syncItemInCache(data.item),
+    onSuccess: () => syncItemInCache(),
     onError: (cause) => setError(cause instanceof ApiError ? cause.message : 'Could not update item availability.')
   });
 
   const updateStock = useMutation({
     mutationFn: ({ id, dailyStock }: { id: string; dailyStock: number | null }) =>
       api.patch<{ item: MenuItem }>(`/menu/${id}/stock`, { dailyStock }),
-    onSuccess: (data) => {
+    onSuccess: () => {
       setEditingStockId(null);
       setStockDraft('');
-      syncItemInCache(data.item);
+      syncItemInCache();
     },
     onError: (cause) => setError(cause instanceof ApiError ? cause.message : 'Could not update daily stock.')
   });
@@ -92,7 +89,7 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
     <Modal title="Kitchen Stock & Item Availability" onClose={onClose} width={620}>
       <div style={{ marginBottom: 14 }}>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
-          Instantly mark dishes as <strong>In Stock</strong> or <strong>Sold Out</strong>. Changes reflect on customer digital menus immediately in real time.
+          A manual closure stays in place when stock changes. Reopening a dish keeps its daily and recipe limits.
         </p>
 
         {/* Sold Out Summary Banner */}
@@ -204,6 +201,7 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
                     <strong style={{ fontSize: 14, color: isSoldOut ? 'var(--orange)' : 'var(--ink)' }}>
                       {item.name}
                     </strong>
+                    <small>{stockLabel(item)}</small>
                     {isSoldOut ? (
                       <span className="pill orange" style={{ fontSize: 10, fontWeight: 800, padding: '1px 6px' }}>
                         SOLD OUT
@@ -213,13 +211,13 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
                         className={`pill ${item.dailyStock! <= 5 ? 'orange' : 'green'}`}
                         style={{ fontSize: 10, fontWeight: 750, padding: '1px 6px' }}
                       >
-                        {item.dailyStock} left
+                        {item.dailyStock} daily
                       </span>
                     ) : null}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                     {categoryMap.get(item.categoryId) || 'Item'} · {money(item.pricePaise)}
-                    {!hasStockLimit && ' · Unlimited'}
+                    {!hasStockLimit && ' · No daily limit'}
                   </div>
                 </div>
 
@@ -333,9 +331,9 @@ export function ItemStockModal({ onClose }: ItemStockModalProps) {
                       boxShadow: isSoldOut ? '0 2px 6px rgba(239, 68, 68, 0.25)' : '0 2px 6px rgba(22, 163, 74, 0.25)'
                     }}
                     disabled={isToggling || isUpdatingStock}
-                    onClick={() => toggleAvailability.mutate({ id: item._id, available: isSoldOut })}
+                    onClick={() => toggleAvailability.mutate({ id: item._id, available: !(item.manualAvailable ?? item.available) })}
                   >
-                    {isToggling ? 'Updating…' : isSoldOut ? '✕ Sold Out' : '✓ In Stock'}
+                    {isToggling ? 'Updating…' : (item.manualAvailable ?? item.available) ? 'Close manually' : 'Reopen'}
                   </button>
                 </div>
               </div>

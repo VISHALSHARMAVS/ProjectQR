@@ -1,3 +1,4 @@
+import { menuAvailability } from '../services/menuAvailability.js';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -388,7 +389,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 menuRouter.use(requireStaff);
 menuRouter.get('/', async (req, res) => {
   const items = await MenuItem.find(tenantFilter(req.staff!.restaurantId)).sort({ displayOrder: 1, name: 1 }).lean();
-  res.json({ items });
+  res.json({ items: await menuAvailability(req.staff!.restaurantId, items, false) });
 });
 menuRouter.patch('/:id/availability', requirePermission('canManageStock'), async (req, res) => {
   if (!objectIdSchema.safeParse(req.params.id).success) throw new AppError(400, 'INVALID_ID', 'Invalid menu item identifier.');
@@ -397,10 +398,6 @@ menuRouter.patch('/:id/availability', requirePermission('canManageStock'), async
   const existing = await MenuItem.findOne(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }));
   if (!existing) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');
   existing.available = parsed.data.available;
-  // If re-enabling an item whose daily stock reached 0, reset dailyStock to unlimited
-  if (parsed.data.available && existing.dailyStock === 0) {
-    existing.dailyStock = null;
-  }
   await existing.save();
   const socket = getOrderSocket();
   socket?.to(`restaurant:${req.staff!.restaurantId}`).emit('menu:item_updated', {
@@ -417,15 +414,7 @@ menuRouter.patch('/:id/stock', requirePermission('canManageStock'), async (req, 
   }).safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'INVALID_INPUT', 'Daily stock must be a whole number (0–100000) or null.');
 
-  const updateFields: { dailyStock: number | null; available?: boolean } = {
-    dailyStock: parsed.data.dailyStock
-  };
-  if (parsed.data.dailyStock === 0) {
-    updateFields.available = false;
-  } else if (parsed.data.dailyStock !== null && parsed.data.dailyStock > 0) {
-    updateFields.available = true;
-  }
-
+  const updateFields = { dailyStock: parsed.data.dailyStock };
   const item = await MenuItem.findOneAndUpdate(
     tenantFilter(req.staff!.restaurantId, { _id: req.params.id }),
     { $set: updateFields },
@@ -447,7 +436,6 @@ menuRouter.post('/', requirePermission('canEditMenu'), async (req, res) => {
   const category = await Category.findOne(tenantFilter(req.staff!.restaurantId, { _id: parsed.data.categoryId }));
   if (!category) throw new AppError(400, 'INVALID_CATEGORY', 'Choose a category belonging to this restaurant.');
   const data = { ...parsed.data };
-  if (data.dailyStock === 0) data.available = false;
   const item = await MenuItem.create({ ...data, restaurantId: req.staff!.restaurantId });
   res.status(201).json({ item });
 });
@@ -465,11 +453,6 @@ menuRouter.patch('/:id', requirePermission('canEditMenu'), async (req, res) => {
   if (parsed.data.categoryId) {
     const category = await Category.findOne(tenantFilter(req.staff!.restaurantId, { _id: parsed.data.categoryId }));
     if (!category) throw new AppError(400, 'INVALID_CATEGORY', 'Choose a category belonging to this restaurant.');
-  }
-  if (parsed.data.dailyStock === 0) {
-    updateData.available = false;
-  } else if (typeof parsed.data.dailyStock === 'number' && parsed.data.dailyStock > 0 && parsed.data.available === undefined) {
-    updateData.available = true;
   }
   const item = await MenuItem.findOneAndUpdate(tenantFilter(req.staff!.restaurantId, { _id: req.params.id }), { $set: updateData }, { returnDocument: 'after', runValidators: true });
   if (!item) throw new AppError(404, 'NOT_FOUND', 'Menu item not found.');

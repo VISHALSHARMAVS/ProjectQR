@@ -1,3 +1,4 @@
+import { stockLabel } from '../lib/dishAvailability';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
@@ -59,6 +60,7 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
 
   const menuQuery = useQuery({
     queryKey: ['staff-menu-items'],
+    refetchInterval: 20000,
     queryFn: () => api.get<MenuResponse>('/menu')
   });
 
@@ -88,6 +90,12 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
     });
   }, [items, search, selectedCategoryId]);
 
+  const remaining = (id: string) => {
+    const item = items.find(i => i._id === id);
+    const limit = item?.available ? item.sellableQty ?? item.dailyStock ?? Infinity : 0;
+    return limit - cart.reduce((sum, line) => line.menuItem._id === id ? sum + line.quantity : sum, 0);
+  };
+  const overLimit = cart.find(entry => remaining(entry.menuItem._id) < 0);
   const addDirect = (item: MenuItem) => {
     if ((item.variants && item.variants.length > 0) || (item.addons && item.addons.length > 0)) {
       setCustomizingItem(item);
@@ -118,6 +126,11 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
 
   const confirmCustomization = () => {
     if (!customizingItem) return;
+    if (remaining(customizingItem._id) <= 0) {
+      setCustomizingItem(null);
+      setError('Stock changed. Check the available portions.');
+      return;
+    }
     setCart((prev) => [
       ...prev,
       {
@@ -273,14 +286,14 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
                       <strong style={{ fontSize: 13, display: 'block' }}>{item.name}</strong>
                       <span className="muted" style={{ fontSize: 11 }}>
                         {money(item.pricePaise)}
-                        {isSoldOut ? ' · (SOLD OUT)' : typeof item.dailyStock === 'number' ? ` · (${item.dailyStock} left)` : ''}
+                        {isSoldOut ? ' · Sold out' : ''} · {stockLabel(item)}
                       </span>
                     </div>
                     <button
                       type="button"
                       className="btn small"
                       style={{ padding: '4px 10px', fontSize: 12 }}
-                      disabled={isSoldOut}
+                      disabled={remaining(item._id) <= 0}
                       onClick={() => addDirect(item)}
                     >
                       + Add
@@ -329,7 +342,7 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
                         −
                       </button>
                       <span style={{ fontWeight: 700, fontSize: 13, minWidth: 16, textAlign: 'center' }}>{entry.quantity}</span>
-                      <button type="button" className="icon-button" style={{ width: 26, height: 26 }} onClick={() => updateQuantity(entry.id, 1)}>
+                      <button type="button" className="icon-button" style={{ width: 26, height: 26 }} disabled={remaining(entry.menuItem._id) <= 0} onClick={() => updateQuantity(entry.id, 1)}>
                         +
                       </button>
                     </div>
@@ -354,13 +367,14 @@ export function ManualOrderModal({ initialTableId, onClose, onOrderCreated }: Ma
                 <span>🖨️ Automatically Print Kitchen Order Ticket (KOT)</span>
               </label>
 
+              {overLimit && <div className="form-error" role="alert">Reduce the quantity of {overLimit.menuItem.name} to match current stock.</div>}
               {error && <div className="form-error" role="alert" style={{ marginBottom: 10 }}>{error}</div>}
 
               <button
                 type="button"
                 className="btn full"
                 style={{ background: 'var(--green)', borderColor: 'transparent', fontWeight: 800 }}
-                disabled={cart.length === 0 || !effectiveTableId || createOrderMutation.isPending}
+                disabled={Boolean(overLimit) || cart.length === 0 || !effectiveTableId || createOrderMutation.isPending}
                 onClick={() => createOrderMutation.mutate()}
               >
                 {createOrderMutation.isPending ? 'Sending to Kitchen…' : `🍳 Send Order to Kitchen (${money(totalPaise)})`}

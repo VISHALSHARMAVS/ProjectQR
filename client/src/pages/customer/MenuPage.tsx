@@ -59,7 +59,7 @@ export default function CustomerMenuPage() {
   const session = useQuery({ queryKey: ['customer-session', token], queryFn: () => api.get<CustomerSession>(`/customer/session?token=${encodeURIComponent(token)}`), retry: false });
   const [lang] = useGuestLang(session.data?.restaurant?.defaultLanguage);
   const hasValidSession = Boolean(session.data && !session.data.tableMismatch);
-  const menu = useQuery({ queryKey: ['customer-menu', token], queryFn: () => api.get<CustomerMenu>(`/customer/menu?token=${encodeURIComponent(token)}`), enabled: hasValidSession, retry: false });
+  const menu = useQuery({ queryKey: ['customer-menu', token], refetchInterval: 20000, queryFn: () => api.get<CustomerMenu>(`/customer/menu?token=${encodeURIComponent(token)}`), enabled: hasValidSession, retry: false });
   const tableCartQuery = useQuery({
     queryKey: ['table-cart', token],
     queryFn: () => api.get<{ items: TableCartLine[] }>(`/customer/cart?token=${encodeURIComponent(token)}`),
@@ -689,9 +689,10 @@ export default function CustomerMenuPage() {
               const isBestseller = Boolean(item.isBestseller || bestsellerItemIds.includes(item._id));
               const isTopRated = topRatedItemIds.includes(item._id);
               const isSpecial = Boolean(item.isChefSpecial);
-              const isSoldOut = !item.available || item.dailyStock === 0;
-              const lowStock = !isSoldOut && typeof item.dailyStock === 'number' && item.dailyStock > 0 && item.dailyStock <= 5;
-              const atStockLimit = typeof item.dailyStock === 'number' && qty >= item.dailyStock;
+              const limit = item.sellableQty ?? item.dailyStock;
+              const isSoldOut = !item.available || limit === 0;
+              const lowStock = !isSoldOut && typeof limit === 'number' && limit > 0 && limit <= 5;
+              const atStockLimit = typeof limit === 'number' && qty >= limit;
 
               return (
                 <article className={`swiggy-card ${isSoldOut ? 'is-sold-out' : ''}`} key={item._id}>
@@ -715,7 +716,7 @@ export default function CustomerMenuPage() {
                       ) : null}
                       {lowStock && (
                         <span className="swiggy-social-badge" style={{ background: 'var(--soft-orange)', color: 'var(--orange)', border: '1px solid var(--orange)', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }}>
-                          Only {item.dailyStock} left
+                          Only {limit} left
                         </span>
                       )}
                     </div>
@@ -832,7 +833,7 @@ export default function CustomerMenuPage() {
                               type="button"
                               aria-label={`Increase ${item.name}`}
                               disabled={atStockLimit}
-                              title={atStockLimit ? `Only ${item.dailyStock} left` : undefined}
+                              title={atStockLimit ? `Only ${limit} left` : undefined}
                               onClick={() => addItemDirect(item)}
                             >
                               +

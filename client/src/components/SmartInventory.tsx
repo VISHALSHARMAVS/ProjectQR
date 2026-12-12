@@ -1,3 +1,4 @@
+import { stockLabel, type DishStatus } from '../lib/dishAvailability';
 import {useState} from 'react';
 import {useQuery,useMutation,useQueryClient} from '@tanstack/react-query';
 import {api} from '../lib/api';
@@ -11,7 +12,7 @@ type PurchaseSettings = {
   purchasePackQty: number;
 };
 type Row=PurchaseSettings & {averageDailyUse:number;packCount:number|null;id:string;name:string;baseUnit:'g'|'ml'|'pcs';currentStockQty:number;status:'SHORTAGE'|'OUT'|'LOW'|'HEALTHY';reorderQty:number;daysOfCover:number|null};
-type Dish={menuItemId:string;name:string;available:boolean;possibleServings:number|null;limitingIngredients:string[]};
+type Dish = DishStatus & { menuItemId: string; name: string };
 type Data={ingredients:Row[];dishes:Dish[];summary:{ingredients:number;shortages:number;outOfStock:number;lowStock:number;stockValuePaise:number;reorderItems:number;atRiskDishes:number}};
 const qty=(n:number,u:Row['baseUnit'])=>Math.abs(n)>=1000&&u!=='pcs'?(n/1000).toLocaleString('en-IN',{maximumFractionDigits:5})+' '+(u==='g'?'kg':'L'):n.toLocaleString('en-IN',{maximumFractionDigits:2})+' '+u;
 export default function SmartInventory(){
@@ -51,7 +52,15 @@ export default function SmartInventory(){
         </div>
       ))}
     </>}
-    {mode==='dishes'&&<><p className="muted">Estimated portions based on current recipe, yield and wastage. Shared stock is not reserved for each dish; estimates cannot be added together.</p>{data.dishes.map(d=><div key={d.menuItemId} style={{display:'flex',justifyContent:'space-between',gap:8,padding:'8px 0',borderTop:'1px solid var(--line)'}}><span><strong>{d.name}</strong>{d.limitingIngredients.length>0&&<div className="muted">Limiting: {d.limitingIngredients.join(', ')}</div>}</span><strong style={{color:d.possibleServings===0?'#b91c1c':undefined}}>{d.possibleServings===null?'No recipe':d.possibleServings+' portions'}</strong></div>)}</>}
+    {mode==='dishes' && <>
+      <p className="muted">Recipe portions include yield and wastage. Dishes can share ingredients, so their portions cannot be added together.</p>
+      {data.dishes.map(d => <div key={d.menuItemId} style={{ display:'flex', justifyContent:'space-between', gap:8, padding:'8px 0', borderTop:'1px solid var(--line)' }}>
+        <strong>{d.name}</strong>
+        <span style={{ color: !d.available || d.reason === 'ADVISORY' ? '#b91c1c' : undefined }}>
+          {d.available ? 'On sale' : 'Sold out'} · {stockLabel(d)}
+        </span>
+      </div>)}
+    </>}
     {mode==='reconcile'&&<><p className="muted">Count actual physical stock before adjusting the recorded balance. All changes are recorded in the ledger.</p>{data.ingredients.map(r=><div key={r.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,padding:'8px 0',borderTop:'1px solid var(--line)'}}><span><strong>{r.name}</strong> · {qty(r.currentStockQty,r.baseUnit)} · Reorder at {qty(r.lowStockThresholdQty,r.baseUnit)}</span>{canManage&&<button className="btn secondary small" onClick={()=>open(r)}>Count / settings</button>}</div>)}</>}
     {selection&&mode==='reconcile'&&<div style={{marginTop:12,border:'1px solid var(--line)',padding:12,borderRadius:8}}>
       <strong>{selection.name} — recorded {qty(selection.currentStockQty,selection.baseUnit)}</strong>

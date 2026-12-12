@@ -12,7 +12,7 @@ import { CustomerSession } from '../models/CustomerSession.js';
 import { DiningTable } from '../models/DiningTable.js';
 import { MenuItem } from '../models/MenuItem.js';
 import { Order, type OrderDoc } from '../models/Order.js';
-import { Restaurant } from '../models/Restaurant.js';
+import { Restaurant, inventoryModes } from '../models/Restaurant.js';
 import { ServiceRequest } from '../models/ServiceRequest.js';
 import { TableCart } from '../models/TableCart.js';
 import { User, getDefaultPermissions, type UserRole } from '../models/User.js';
@@ -386,6 +386,7 @@ const settingsSchema = z.object({
   enableDishReviews: z.boolean().optional(),
   showNutritionOnMenu: z.boolean().optional(),
   showServingSizeOnMenu: z.boolean().optional(),
+  inventoryMode: z.enum(inventoryModes).optional(),
   defaultLanguage: z.enum(['en', 'hi', 'mr']).optional()
 }).strict();
 
@@ -398,6 +399,7 @@ function safeSettingsResponse(restaurant: Record<string, unknown>) {
   return {
     restaurant: {
       ...restaurant,
+      inventoryMode: restaurant.inventoryMode ?? 'SMART_ADVISORY',
       paymentCredentialsConfigured,
       webhookSecretConfigured,
       paymentCallbackUrl: `${env.PUBLIC_APP_URL.replace(/\/$/, '')}${callbackPath}`
@@ -407,7 +409,7 @@ function safeSettingsResponse(restaurant: Record<string, unknown>) {
 
 restaurantRouter.get('/settings', async (req, res) => {
   const restaurant = await Restaurant.findById(req.staff!.restaurantId)
-    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage active')
+    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage inventoryMode active')
     .lean() as (Record<string, unknown> | null);
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   res.json(safeSettingsResponse(restaurant));
@@ -440,7 +442,7 @@ restaurantRouter.patch('/settings', requireRoles('owner'), async (req, res) => {
   if (!updates.gatewayKeySecret) delete updates.gatewayKeySecret;
   if (!updates.webhookSecret) delete updates.webhookSecret;
   const restaurant = await Restaurant.findByIdAndUpdate(req.staff!.restaurantId, updates, { returnDocument: 'after', runValidators: true })
-    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage active')
+    .select('name slug description logoUrl brandColor bannerUrl welcomeTagline address contactPhone contactEmail gstin gstPercentage upiId requireCustomerOtp googleReviewUrl upiPaymentsEnabled paymentGateway gatewayEnvironment gatewayWebsiteName gatewayKeyId gatewayKeySecret webhookSecret enableDishReviews showNutritionOnMenu showServingSizeOnMenu defaultLanguage inventoryMode active')
     .lean() as (Record<string, unknown> | null);
   if (!restaurant) throw new AppError(404, 'NOT_FOUND', 'Restaurant not found.');
   res.json(safeSettingsResponse(restaurant));

@@ -1,6 +1,9 @@
 import { model, Schema, Types } from 'mongoose';
 import { decryptPaymentSecret, encryptPaymentSecret } from '../utils/paymentSecrets.js';
 
+export const inventoryModes = ['MANUAL', 'SMART_ADVISORY', 'AUTOMATIC_STRICT'] as const;
+export type InventoryMode = typeof inventoryModes[number];
+
 const restaurantSchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 120 },
   slug: { type: String, required: true, unique: true, lowercase: true, index: true },
@@ -29,6 +32,7 @@ const restaurantSchema = new Schema({
   showNutritionOnMenu: { type: Boolean, default: false },
   showServingSizeOnMenu: { type: Boolean, default: false },
   requireCustomerOtp: { type: Boolean, default: false },
+  inventoryMode: { type: String, enum: inventoryModes, default: 'SMART_ADVISORY' },
   defaultLanguage: { type: String, enum: ['en', 'hi', 'mr'], default: 'en' },
   operationalAlertTimings: { type: Schema.Types.Mixed, default: undefined },
   active: { type: Boolean, default: true }
@@ -59,6 +63,7 @@ export interface RestaurantDoc {
   showNutritionOnMenu?: boolean;
   showServingSizeOnMenu?: boolean;
   requireCustomerOtp?: boolean;
+  inventoryMode?: InventoryMode;
   defaultLanguage?: 'en' | 'hi' | 'mr';
   active: boolean;
 }

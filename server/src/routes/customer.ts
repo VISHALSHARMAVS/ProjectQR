@@ -1,3 +1,4 @@
+import { menuAvailability } from '../services/menuAvailability.js';
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -660,7 +661,7 @@ customerRouter.get('/menu', requireCustomer, requireCustomerQr, async (req, res)
   ]);
   const catIds = new Set(categories.map((c) => String(c._id)));
   const isRoomService = table?.tableType === 'ROOM';
-  const items = rawItems
+  const visible = rawItems
     .filter((item) => catIds.has(String(item.categoryId)))
     .map((item) => {
       if (!isRoomService || item.roomServicePricePaise === null || item.roomServicePricePaise === undefined) {
@@ -676,6 +677,7 @@ customerRouter.get('/menu', requireCustomer, requireCustomerQr, async (req, res)
           : []
       };
     });
+  const items = await menuAvailability(restaurantId, visible, true);
   const availableItemIds = new Set(items.filter((i) => i.available).map((i) => String(i._id)));
   const highlights = await getMenuHighlights(String(restaurantId), availableItemIds);
   res.json({
@@ -820,13 +822,11 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
 
   const [customer, menuItem, table] = await Promise.all([
     Customer.findById(req.customer!.customerId).select('name'),
-    MenuItem.findOne({ _id: parsed.data.menuItemId, restaurantId: req.customer!.restaurantId, available: true }),
+    MenuItem.findOne({ _id: parsed.data.menuItemId, restaurantId: req.customer!.restaurantId }).lean(),
     DiningTable.findById(req.customer!.tableId).select('tableType').lean()
   ]);
   if (!menuItem) throw new AppError(409, 'ITEM_UNAVAILABLE', 'This menu item is currently unavailable.');
-  if (parsed.data.quantity > 0 && menuItem.dailyStock !== null && menuItem.dailyStock !== undefined && parsed.data.quantity > menuItem.dailyStock) {
-    throw new AppError(409, 'INSUFFICIENT_STOCK', `Only ${menuItem.dailyStock} left for ${menuItem.name}.`);
-  }
+  const [availability] = await menuAvailability(req.customer!.restaurantId, [menuItem], true);
 
   const tabId = req.customer!.tabId || 'main';
   const cleanNotes = sanitizePlainText(parsed.data.notes);
@@ -891,6 +891,15 @@ customerRouter.post('/cart/items', requireCustomer, requireCustomerQr, async (re
 
     const existingIndex = nextItems.findIndex((item) => item.lineKey === lineKey);
 
+    // Check additions across variants, but always allow stale lines to be reduced or removed.
+    if (parsed.data.quantity > (nextItems[existingIndex]?.quantity ?? 0)) {
+      if (!availability?.available) throw new AppError(409, 'ITEM_UNAVAILABLE', 'This menu item is currently unavailable.');
+      const otherQty = nextItems.reduce((sum, line, index) =>
+        index !== existingIndex && String(line.menuItemId) === String(menuItem._id) ? sum + line.quantity : sum, 0);
+      if (availability.sellableQty !== null && parsed.data.quantity + otherQty > availability.sellableQty) {
+        throw new AppError(409, 'INSUFFICIENT_STOCK', 'Only ' + availability.sellableQty + ' left for ' + menuItem.name + '.');
+      }
+    }
     if (parsed.data.quantity <= 0) {
       if (existingIndex >= 0) nextItems.splice(existingIndex, 1);
     } else if (existingIndex >= 0 && nextItems[existingIndex]) {
@@ -1066,9 +1075,10 @@ customerRouter.get('/history', requireCustomer, requireCustomerQr, async (req, r
   const availableItems = await MenuItem.find({
     restaurantId,
     available: true
-  }).select('_id name pricePaise description dietary imageUrl').lean();
+  }).select('_id name pricePaise description dietary imageUrl available dailyStock').lean();
 
-  const availableMap = new Map(availableItems.map((item) => [String(item._id), item]));
+  const currentItems = await menuAvailability(restaurantId, availableItems, true);
+  const availableMap = new Map(currentItems.filter(item => item.available).map((item) => [String(item._id), item]));
 
   // Deduplicate dishes ordered across their past visits for 1-tap reordering
   const reorderMap = new Map<string, { menuItemId: string; name: string; pricePaise: number; dietaryType?: string; imageUrl?: string; orderCount: number }>();

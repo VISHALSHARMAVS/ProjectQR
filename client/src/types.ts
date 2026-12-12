@@ -1,4 +1,6 @@
+export type InventoryMode = 'MANUAL' | 'SMART_ADVISORY' | 'AUTOMATIC_STRICT';
 export interface RestaurantInfo {
+  inventoryMode?: InventoryMode;
   id: string;
   name: string;
   slug?: string;
@@ -135,6 +137,12 @@ export interface MenuItem {
   imageUrl: string;
   available: boolean;
   dailyStock?: number | null;
+  sellableQty?: number | null;
+  manualAvailable?: boolean;
+  inventoryMode?: InventoryMode;
+  possibleServings?: number | null;
+  limitingIngredients?: string[];
+  reason?: 'MANUAL_OFF' | 'DAILY_LIMIT' | 'RECIPE_LIMIT' | 'ADVISORY' | 'UNTRACKED' | 'AVAILABLE';
   dietary?: DietaryType;
   servingLabel?: string;
   nutrition?: NutritionInfo;
