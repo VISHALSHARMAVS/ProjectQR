@@ -44,6 +44,11 @@ export async function ensureOrderIndexes(): Promise<void> {
       continue;
     }
     // The schema uses only ascending and descending scalar index keys.
-    await Order.collection.createIndex(keys as Record<string, 1 | -1>, options);
+    await Order.collection.createIndex(keys as Record<string, 1 | -1>, {
+      ...(options.unique ? { unique: true } : {}),
+      ...(options.name ? { name: options.name } : {}),
+      ...(options.partialFilterExpression ? { partialFilterExpression: options.partialFilterExpression } : {}),
+      ...(options.sparse ? { sparse: true } : {})
+    });
   }
 }
