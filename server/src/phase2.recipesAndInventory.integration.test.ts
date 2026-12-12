@@ -153,6 +153,25 @@ describe('Phase 2: Recipes, Ingredient Stock Ledger, Auto-Nutrition & Food Costi
     )).toBe(true);
   });
 
+  it('reports shortages, serving capacity and reconciles physical stock with a reason', async () => {
+    const a = await setupRestaurant('smart-inventory');
+    const b = await setupRestaurant('smart-other');
+    const item = await a.owner.post('/api/recipes/ingredients').send({name:'Smart Oil',baseUnit:'ml',currentStockQty:0,lowStockThresholdQty:0,costPerBaseUnitPaise:10}).expect(201);
+    const id = item.body.ingredient._id;
+    await a.owner.put('/api/recipes/menu/'+a.menuItemId).send({yieldServings:1,ingredients:[{restaurantIngredientId:id,quantity:20,unit:'ml',wastagePercent:0}]}).expect(200);
+    const overview = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
+    expect(overview.body.ingredients.find((x: {id:string})=>x.id===id)).toMatchObject({status:'OUT',currentStockQty:0});
+    expect(overview.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:0});
+    await b.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:500,expectedQty:0,note:'Physical count'}).expect(404);
+    await a.owner.post('/api/recipes/ingredients/'+id+'/stock').send({type:'PURCHASE',quantity:1,unit:'kg'}).expect(400);
+    await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:500,expectedQty:0,note:'Physical count'}).expect(200);
+    await a.owner.post('/api/recipes/ingredients/'+id+'/reconcile').send({countedQty:100,expectedQty:0,note:'Stale count'}).expect(409);
+    const after = await a.owner.get('/api/recipes/inventory-intelligence').expect(200);
+    expect(after.body.dishes.find((x: {menuItemId:string})=>x.menuItemId===a.menuItemId)).toMatchObject({possibleServings:25});
+    const ledger=await a.owner.get('/api/recipes/ledger').expect(200);
+    expect(ledger.body.entries).toEqual(expect.arrayContaining([expect.objectContaining({type:'ADJUSTMENT',deltaBaseQty:500,balanceAfterQty:500,note:'Physical count'})]));
+  });
+
   it('adopts a Master Menu starter recipe in 1 click and auto-creates missing kitchen ingredients', async () => {
     await seedMasterCatalog();
     const pbm = await MasterMenuItem.findOne({ ean: '27' }).lean();
